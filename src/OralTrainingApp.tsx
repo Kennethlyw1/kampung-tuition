@@ -163,6 +163,8 @@ export default function OralTrainingApp() {
   const today = getTrainingDate();
   const week = buildTrainingWeek(settings, today, weekOffset);
   const completedThisWeek = week.sessions.filter((session) => completed.includes(session.id)).length;
+  const allComplete = week.sessions.length > 0 && completedThisWeek === week.sessions.length;
+  const progressPercent = week.sessions.length > 0 ? Math.round((completedThisWeek / week.sessions.length) * 100) : 0;
   const nextWeek = week.examInDays === null || week.examInDays > (weekOffset + 1) * 7;
   const rangeFormat = new Intl.DateTimeFormat(locale, { month: 'short', day: 'numeric', year: 'numeric' });
   const dateFormat = new Intl.DateTimeFormat(locale, { weekday: 'short', day: 'numeric', month: 'short' });
@@ -199,15 +201,25 @@ export default function OralTrainingApp() {
   return (
     <main className="training-shell" lang={locale}>
       <div className="training-content">
-        <a className="training-brand" href="/practice/" lang="en"><span aria-hidden="true">←</span> Kampung Tuition</a>
+        <div className="training-topbar">
+          <a className="training-brand" href="/practice/" lang="en">
+            <svg className="training-brand-mark" viewBox="0 0 28 28" fill="currentColor" aria-hidden="true">
+              <rect x="2" y="2" width="10.5" height="10.5" rx="2.5" />
+              <rect x="15.5" y="2" width="10.5" height="10.5" rx="2.5" />
+              <rect x="2" y="15.5" width="10.5" height="10.5" rx="2.5" />
+              <rect x="15.5" y="15.5" width="10.5" height="10.5" rx="2.5" />
+            </svg>
+            <span aria-hidden="true">←</span> Kampung Tuition
+          </a>
+          <div className="training-languages" role="group" aria-label={copy.switchLabel}>
+            <button type="button" aria-pressed={language === 'en'} onClick={() => selectLanguage('en')} lang="en">English</button>
+            <button type="button" aria-pressed={language === 'zh'} onClick={() => selectLanguage('zh')} lang="zh-SG">华语</button>
+          </div>
+        </div>
         <header className="training-heading">
           <div>
             <h1>{copy.title}</h1>
             <p>{copy.introduction}</p>
-          </div>
-          <div className="training-languages" role="group" aria-label={copy.switchLabel}>
-            <button type="button" aria-pressed={language === 'en'} onClick={() => selectLanguage('en')} lang="en">English</button>
-            <button type="button" aria-pressed={language === 'zh'} onClick={() => selectLanguage('zh')} lang="zh-SG">华语</button>
           </div>
         </header>
 
@@ -239,58 +251,78 @@ export default function OralTrainingApp() {
             <p className="training-save" role="status">{storageError ? copy.storageError : copy.saved}</p>
           </section>
 
-          <section className="training-card training-schedule" aria-labelledby="training-schedule-title">
-            <header className="training-schedule-head">
-              <div>
-                <h2 id="training-schedule-title">{copy.schedule}</h2>
-                <p className="training-week-range">{rangeFormat.formatRange(firstDay, lastDay)}</p>
+          <section
+            className="training-card training-schedule"
+            aria-labelledby="training-schedule-title"
+            data-phase={week.phase}
+            data-all-complete={allComplete}
+          >
+            <div className="training-schedule-banner">
+              <header className="training-schedule-head">
+                <div>
+                  <h2 id="training-schedule-title">{copy.schedule}</h2>
+                  <p className="training-week-range">{rangeFormat.formatRange(firstDay, lastDay)}</p>
+                </div>
+                <div className="training-week-buttons">
+                  <button type="button" className="training-banner-btn" onClick={() => setWeekOffset(weekOffset - 1)} disabled={weekOffset === 0}>{copy.earlier}</button>
+                  <button type="button" className="training-banner-btn" onClick={() => setWeekOffset(weekOffset + 1)} disabled={!nextWeek}>{copy.later}</button>
+                </div>
+              </header>
+              <div className="training-countdown" aria-live="polite">
+                <strong>{countdownLabel(language, week.examInDays)}</strong>
+                {(week.phase === 'open' || week.phase === 'building' || week.phase === 'final-week') && <span>{copy.phases[week.phase]}</span>}
               </div>
-              <div className="training-week-buttons">
-                <button type="button" className="training-secondary" onClick={() => setWeekOffset(weekOffset - 1)} disabled={weekOffset === 0}>{copy.earlier}</button>
-                <button type="button" className="training-secondary" onClick={() => setWeekOffset(weekOffset + 1)} disabled={!nextWeek}>{copy.later}</button>
-              </div>
-            </header>
-            <div className="training-countdown" aria-live="polite">
-              <strong>{countdownLabel(language, week.examInDays)}</strong>
-              {(week.phase === 'open' || week.phase === 'building' || week.phase === 'final-week') && <span>{copy.phases[week.phase]}</span>}
+              {week.daysPerWeek > 0 && (
+                <p className="training-recommendation"><span>{copy.recommendation}</span><strong>{recommendation}</strong></p>
+              )}
+              <dl className="training-totals">
+                <div><dt>{copy.weeklyTime}</dt><dd>{week.totalMinutes}</dd></div>
+                <div><dt>{copy.sessions}</dt><dd>{week.sessions.length}</dd></div>
+                <div><dt>{copy.completeCount}</dt><dd>{completedThisWeek}/{week.sessions.length}</dd></div>
+              </dl>
+              {week.sessions.length > 0 && (
+                <div key={language} className="training-progress-track" aria-hidden="true">
+                  <div className="training-progress-fill" style={{ width: `${progressPercent}%` }} />
+                </div>
+              )}
             </div>
-            {week.daysPerWeek > 0 && (
-              <p className="training-recommendation"><span>{copy.recommendation}</span><strong>{recommendation}</strong></p>
-            )}
-            <dl className="training-totals">
-              <div><dt>{copy.weeklyTime}</dt><dd>{week.totalMinutes}</dd></div>
-              <div><dt>{copy.sessions}</dt><dd>{week.sessions.length}</dd></div>
-              <div><dt>{copy.completeCount}</dt><dd>{completedThisWeek}/{week.sessions.length}</dd></div>
-            </dl>
-            {week.sessions.length === 0 ? <p className="training-empty">{emptyMessage}</p> : (
-              <ul className="training-tasks">
-                {week.sessions.map((session) => {
-                  const isComplete = completed.includes(session.id);
-                  const date = dateFormat.format(localDate(session.date));
-                  const [title, description] = ACTIVITY_COPY[session.activity][language];
-                  const topic = PRACTICE_TOPICS[session.topicId].title[language];
-                  const minutes = language === 'zh' ? `${session.minutes} 分钟` : `${session.minutes} min`;
-                  const query = new URLSearchParams({ topic: session.topicId, lang: language });
-                  return (
-                    <li className="training-task" key={session.id} data-complete={isComplete}>
-                      <div className="training-task-info">
-                        <p className="training-task-meta"><time dateTime={session.date}>{date}</time><span>{minutes}</span></p>
-                        <h3>{title}</h3>
-                        <p>{description}</p>
-                        <a className="training-task-link" href={`/practice/?${query}`}>{copy.start} · {topic}</a>
-                      </div>
-                      <label className="training-complete">
-                        <input type="checkbox" checked={isComplete} aria-label={`${copy.mark} · ${date} · ${title}`} onChange={() => {
-                          const next = isComplete ? completed.filter((id) => id !== session.id) : [...completed, session.id];
-                          storePlan({ settings, completed: next });
-                        }} />
-                        <span>{isComplete ? copy.done : copy.mark}</span>
-                      </label>
-                    </li>
-                  );
-                })}
-              </ul>
-            )}
+            <div className="training-agenda-body">
+              {week.sessions.length === 0 ? <p className="training-empty" role="status">{emptyMessage}</p> : (
+                <ul className="training-tasks">
+                  {week.sessions.map((session) => {
+                    const isComplete = completed.includes(session.id);
+                    const date = dateFormat.format(localDate(session.date));
+                    const [title, description] = ACTIVITY_COPY[session.activity][language];
+                    const topic = PRACTICE_TOPICS[session.topicId].title[language];
+                    const minutes = language === 'zh' ? `${session.minutes} 分钟` : `${session.minutes} min`;
+                    const query = new URLSearchParams({ topic: session.topicId, lang: language });
+                    return (
+                      <li className="training-task" key={session.id} data-complete={isComplete}>
+                        <div className="training-task-date">
+                          <time dateTime={session.date}>{date}</time>
+                          <span className="training-task-duration">{minutes}</span>
+                        </div>
+                        <div className="training-task-info">
+                          <h3>{title}</h3>
+                          <p>{description}</p>
+                          <a className="training-task-link" href={`/practice/?${query}`}>
+                            <span className="training-task-link-text">{copy.start} · {topic}</span>
+                            <span className="training-task-arrow" aria-hidden="true">→</span>
+                          </a>
+                        </div>
+                        <label className="training-complete">
+                          <input type="checkbox" checked={isComplete} aria-label={`${copy.mark} · ${date} · ${title}`} onChange={() => {
+                            const next = isComplete ? completed.filter((id) => id !== session.id) : [...completed, session.id];
+                            storePlan({ settings, completed: next });
+                          }} />
+                          <span>{isComplete ? copy.done : copy.mark}</span>
+                        </label>
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+            </div>
           </section>
         </div>
       </div>

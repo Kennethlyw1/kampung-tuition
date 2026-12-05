@@ -28,6 +28,7 @@ const MIME_TYPES = {
   '.jpeg': 'image/jpeg',
   '.webp': 'image/webp',
   '.svg': 'image/svg+xml',
+  '.ttf': 'font/ttf',
   '.wav': 'audio/wav',
   '.mp3': 'audio/mpeg',
   '.mp4': 'video/mp4',
@@ -80,8 +81,8 @@ const server = http.createServer((req, res) => {
   let file = fs.statSync(filePath, { throwIfNoEntry: false });
 
   const requestedType = MIME_TYPES[path.extname(filePath).toLowerCase()] || '';
-  const requestedMedia = /^(image|audio|video)\//.test(requestedType);
-  if (!file?.isFile() && !requestedMedia) {
+  const requestedAsset = /^(image|audio|video|font)\//.test(requestedType);
+  if (!file?.isFile() && !requestedAsset) {
     filePath = path.join(DIST_DIR, 'index.html');
     file = fs.statSync(filePath, { throwIfNoEntry: false });
   }

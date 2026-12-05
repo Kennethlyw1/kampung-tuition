@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, type ReactNode } from 'react';
 import type { OralLanguage } from '../data/oralPractice';
 import type { TurnActivityState } from '../lib/oralSpeech';
 
@@ -7,6 +7,7 @@ export interface ExaminerStageProps {
   turnState: TurnActivityState;
   confirmed?: boolean;
   captionText: string;
+  learnerTurn?: ReactNode;
   ttsStatusMsg?: string;
   muted: boolean;
   playbackActive: boolean;
@@ -160,6 +161,7 @@ export function ExaminerStage({
   turnState,
   confirmed,
   captionText,
+  learnerTurn,
   ttsStatusMsg,
   muted,
   playbackActive,
@@ -219,6 +221,7 @@ export function ExaminerStage({
       </div>
 
       <div className="oral-examiner-body">
+        {learnerTurn}
         <p className="oral-tutor-caption" aria-live="polite">
           <strong>{roleLabel}</strong> · {captionText}
         </p>

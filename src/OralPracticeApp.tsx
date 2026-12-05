@@ -108,7 +108,7 @@ function ImageLineIcon() {
   );
 }
 
-function MathGridIcon() {
+function ArrowRightIcon() {
   return (
     <svg
       width="18"
@@ -121,12 +121,7 @@ function MathGridIcon() {
       strokeLinejoin="round"
       aria-hidden="true"
     >
-      <rect x="4" y="3" width="16" height="18" rx="2.5" />
-      <line x1="8" y1="7" x2="16" y2="7" />
-      <line x1="8" y1="12" x2="10" y2="12" />
-      <line x1="14" y1="12" x2="16" y2="12" />
-      <line x1="8" y1="16" x2="10" y2="16" />
-      <line x1="14" y1="16" x2="16" y2="16" />
+      <path d="M4 12h15m-6-6 6 6-6 6" />
     </svg>
   );
 }
@@ -135,6 +130,30 @@ function formatSeconds(sec: number): string {
   const m = Math.floor(sec / 60);
   const s = sec % 60;
   return `${m}:${String(s).padStart(2, '0')}`;
+}
+
+function ExamProgress({ stage, lang }: { stage: OralStage; lang: OralLanguage }) {
+  const steps = lang === 'zh'
+    ? [
+        { stage: 'zh_reading', label: '朗读短文' },
+        { stage: 'zh_conv_1', label: '会话' },
+        { stage: 'zh_conv_2', label: '追问' },
+      ]
+    : [
+        { stage: 'en_prep', label: 'Preparation' },
+        { stage: 'en_planned', label: 'Planned response' },
+        { stage: 'en_interaction', label: 'Spoken interaction' },
+      ];
+
+  return (
+    <ol className="oral-progress" aria-label={lang === 'zh' ? '口试进度' : 'Exam progress'}>
+      {steps.map((step) => (
+        <li key={step.stage} aria-current={stage === step.stage ? 'step' : undefined}>
+          {step.label}
+        </li>
+      ))}
+    </ol>
+  );
 }
 
 function getInitialTopicState(): { id: PracticeTopicId; pinned: boolean } {
@@ -196,6 +215,7 @@ export function OralPracticeApp() {
   });
 
   const [lang, setLang] = useState<OralLanguage | null>(initialLanguage);
+  const [entryLanguage, setEntryLanguage] = useState<OralLanguage>('en');
   const [stage, setStage] = useState<OralStage>(() => {
     if (initialLanguage === 'en') return 'en_prep';
     if (initialLanguage === 'zh') return 'zh_reading';
@@ -252,7 +272,8 @@ export function OralPracticeApp() {
 
   const activeStrings = lang === 'zh' ? ZH_STRINGS : EN_STRINGS;
   const activeTopic = PRACTICE_TOPICS[topicId];
-  const displayLang: OralLanguage = lang ?? 'en';
+  const displayLang: OralLanguage = lang ?? entryLanguage;
+  const entryMandarin = entryLanguage === 'zh';
   const englishOpeningPrompt = `${ENGLISH_EXAMINER_INTRO} ${activeTopic.question.en}`;
   const followUpPrompt = classification
     ? `${classification.acknowledgement} ${classification.followUpQuestion}`
@@ -513,6 +534,18 @@ export function OralPracticeApp() {
     }
   };
 
+  const handleEntryTopicChange = (value: string) => {
+    const nextTopic = parsePracticeTopic(value);
+    if (!nextTopic) return;
+
+    activeTopicRef.current = nextTopic;
+    setTopicId(nextTopic);
+    setIsTopicPinned(true);
+    const url = new URL(window.location.href);
+    url.searchParams.set('topic', nextTopic);
+    window.history.replaceState(null, '', url);
+  };
+
   const handleHeaderLangClick = (targetLang: OralLanguage) => {
     if (lang === null) {
       startFreshSession(targetLang);
@@ -766,6 +799,17 @@ export function OralPracticeApp() {
         turnState={turnState}
         confirmed={confirmed}
         captionText={spokenText}
+        learnerTurn={recognitionBusy ? (
+          <div className="oral-active-turn">
+            <p className="oral-status-pill oral-status-pill--active" role="status">
+              <MicIcon size={19} />
+              {turnState === 'listening' ? activeStrings.listeningStatus : activeStrings.processingStatus}
+            </p>
+            <button type="button" className="oral-btn-stop" onClick={cancelActiveTurn}>
+              {activeStrings.cancelRecording}
+            </button>
+          </div>
+        ) : undefined}
         ttsStatusMsg={ttsStatusMsg}
         muted={muted}
         playbackActive={tutorPlaybackActive}
@@ -850,19 +894,7 @@ export function OralPracticeApp() {
     recordLabel = activeStrings.answerByVoice,
   ) => {
     if (voiceCap !== 'ready') return renderVoiceSetup();
-    if (tutorPlaybackActive) return null;
-    if (recognitionBusy) {
-      return (
-        <div className="oral-panel">
-          <p className="oral-status-pill oral-status-pill--active" role="status">
-            {turnState === 'listening' ? activeStrings.listeningStatus : activeStrings.processingStatus}
-          </p>
-          <button type="button" className="oral-btn-stop" onClick={cancelActiveTurn}>
-            {activeStrings.cancelRecording}
-          </button>
-        </div>
-      );
-    }
+    if (tutorPlaybackActive || recognitionBusy) return null;
 
     const actionLabel = voiceStatusMsg ? activeStrings.retryVoice : recordLabel;
     return (
@@ -930,16 +962,21 @@ export function OralPracticeApp() {
         : 'New topic';
 
   return (
-    <div className="oral-shell" lang={lang === 'zh' ? 'zh-SG' : 'en-SG'}>
+    <div className="oral-shell" lang={displayLang === 'zh' ? 'zh-SG' : 'en-SG'}>
       <header className="oral-header">
         <div className="oral-header__inner">
-          <div className="oral-brand">
+          <a className="oral-brand" href="/practice/">
             <BrandMark />
-            <h1 className="oral-brand__name">{activeStrings.brandName}</h1>
-          </div>
-          {stage !== 'entry' && (
-            <span className="oral-header__pill">{activeStrings.modeTag}</span>
-          )}
+            <span className="oral-brand__name">{activeStrings.brandName}</span>
+          </a>
+          <nav className="oral-nav" aria-label={displayLang === 'zh' ? '主导航' : 'Main navigation'}>
+            <a className="oral-nav__practice" href="/practice/" aria-current="page">
+              {displayLang === 'zh' ? '口试练习' : 'Practice'}
+            </a>
+            <a href={`/plan/?lang=${displayLang}`}>
+              {displayLang === 'zh' ? '训练计划' : 'Training plan'}
+            </a>
+          </nav>
         </div>
       </header>
 
@@ -1019,97 +1056,88 @@ export function OralPracticeApp() {
         {stage === 'entry' && (
           <section className="oral-entry-layout" aria-labelledby="entry-heading">
             <div className="oral-entry-primary">
-              <div className="oral-entry-heading-group">
-                <h2 id="entry-heading" className="oral-entry__title">
-                  Oral practice
-                </h2>
-                <p className="oral-entry__zh">口试练习</p>
+              <div>
+                <h1 id="entry-heading" className="oral-entry__title">
+                  {entryMandarin ? '准备你的口试。' : 'Practise for your oral exam.'}
+                </h1>
+                <p className="oral-entry__subtitle">
+                  {entryMandarin
+                    ? '为新加坡学生设计的英语和华语口试语音练习。'
+                    : 'A voice-led practice room for Singapore English and Mandarin orals.'}
+                </p>
               </div>
-
-              <p className="oral-entry__prompt">Choose your language · 请选择语言</p>
-
-              <div className="oral-entry__choices">
+              <div className="oral-lang-switch oral-entry__languages" role="group" aria-label={entryMandarin ? '选择语言' : 'Language selection'}>
                 <button
                   type="button"
-                  className="oral-choice-row"
-                  onClick={() => startFreshSession('en')}
+                  className="oral-lang-btn"
+                  lang="en"
+                  aria-pressed={!entryMandarin}
+                  onClick={() => setEntryLanguage('en')}
                 >
-                  <span className="oral-choice-row__glyph" aria-hidden="true">
-                    Aa
-                  </span>
-                  <span className="oral-choice-row__body">
-                    <span className="oral-choice-row__title">English</span>
-                    <span className="oral-choice-row__desc">
-                      {EN_STRINGS.entryEnglishDesc}
-                    </span>
-                  </span>
-                  <ChevronRightIcon className="oral-choice-row__chevron" />
+                  English
                 </button>
-
                 <button
                   type="button"
-                  className="oral-choice-row"
-                  onClick={() => startFreshSession('zh')}
+                  className="oral-lang-btn"
+                  lang="zh-SG"
+                  aria-pressed={entryMandarin}
+                  onClick={() => setEntryLanguage('zh')}
                 >
-                  <span className="oral-choice-row__glyph" aria-hidden="true">
-                    中
-                  </span>
-                  <span className="oral-choice-row__body">
-                    <span className="oral-choice-row__title">华语</span>
-                    <span className="oral-choice-row__desc">
-                      {ZH_STRINGS.entryMandarinDesc}
-                    </span>
-                  </span>
-                  <ChevronRightIcon className="oral-choice-row__chevron" />
+                  华语
                 </button>
               </div>
+              <div className="oral-entry__topic">
+                <label htmlFor="oral-entry-topic">{entryMandarin ? '选择题目' : 'Choose a topic'}</label>
+                <select id="oral-entry-topic" value={topicId} onChange={(event) => handleEntryTopicChange(event.target.value)}>
+                  {Object.values(PRACTICE_TOPICS).map((topic) => (
+                    <option key={topic.id} value={topic.id}>{topic.title[entryLanguage]}</option>
+                  ))}
+                </select>
+              </div>
+              <button
+                className="oral-btn-primary oral-entry__start"
+                type="button"
+                onClick={() => {
+                  startFreshSession(entryLanguage);
+                  requestAnimationFrame(() => {
+                    document.getElementById(entryMandarin ? 'zh-reading-title' : 'prep-heading')?.focus({ preventScroll: true });
+                    window.scrollTo(0, 0);
+                  });
+                }}
+              >
+                {entryMandarin ? '进入练习' : 'Start practice'} <ArrowRightIcon />
+              </button>
             </div>
 
             <div className="oral-entry-image">
-              {renderStimulusClip()}
-              <div className="oral-topic-pill-row" style={{ marginTop: '0.6rem' }}>
-                <button
-                  type="button"
-                  className="oral-topic-switch-btn"
-                  onClick={handleTryAnotherTopic}
-                >
-                  {isTopicPinned ? 'Try another topic · 换一题' : 'New topic · 换一题'}
-                </button>
-              </div>
+              <img className="oral-entry__portrait" src="/images/tutor-examiner.jpg" alt={entryMandarin ? 'AI 口试练习导师的肖像' : 'Portrait of the AI practice tutor'} fetchPriority="high" />
+              <figure className="oral-entry__scene">
+                <img src={activeTopic.poster} alt="" />
+                <figcaption>{activeTopic.title[entryLanguage]}</figcaption>
+              </figure>
+              <span className="oral-entry__role">{entryMandarin ? 'AI 口试练习导师' : 'AI practice tutor'}</span>
             </div>
 
-            <div className="oral-entry-footer">
-              <a className="oral-math-row" href="/plan/">
-                <span>Oral training plan <span lang="zh-SG">· 口试训练计划</span></span>
-                <ChevronRightIcon />
-              </a>
-              <a className="oral-math-row" href="/math">
-                <span className="oral-math-row__left">
-                  <MathGridIcon />
-                  <span>Maths practice</span>
-                </span>
-                <ChevronRightIcon />
-              </a>
-
-              <p className="oral-entry__privacy">{EN_STRINGS.entryPrivacyNote}</p>
-            </div>
+            <ol className="oral-entry__flow" aria-label={entryMandarin ? '练习流程' : 'Practice steps'}>
+              <li>{entryMandarin ? '准备短文' : 'Watch the clip'}</li>
+              <li>{entryMandarin ? '和导师对话' : 'Speak with the tutor'}</li>
+              <li>{entryMandarin ? '查看反馈' : 'Review your feedback'}</li>
+            </ol>
           </section>
         )}
 
         {stage === 'en_prep' && lang === 'en' && (
           <section className="oral-workspace" aria-labelledby="prep-heading">
-            <div>
-              <p className="oral-eyebrow">
-                Preparation · {activeTopic.title.en}
-              </p>
-              <h2 id="prep-heading" className="oral-question">
+            <div className="oral-room-heading">
+              <h1 id="prep-heading" className="oral-question" tabIndex={-1}>
                 {EN_STRINGS.prepTitle}
-              </h2>
+              </h1>
+              <ExamProgress stage={stage} lang={lang} />
             </div>
 
             <div className="oral-workspace--desktop-split">
               <div>{renderStimulusClip()}</div>
-              <div className="oral-panel">
+              <div className="oral-panel oral-prep-panel">
                 <div className="oral-prev-card">
                   <div className="oral-prev-card__label" style={{ marginBottom: '0.25rem' }}>
                     {EN_STRINGS.prepPromptLabel}
@@ -1171,16 +1199,14 @@ export function OralPracticeApp() {
         )}
 
         {stage === 'en_planned' && lang === 'en' && (
-          <section className="oral-workspace" aria-labelledby="en-planned-q">
-            <div>
-              <p className="oral-eyebrow">{EN_STRINGS.plannedEyebrow}</p>
-              <h2 id="en-planned-q" className="oral-question">
-                {activeTopic.question.en}
-              </h2>
+          <section className="oral-workspace oral-room" aria-labelledby="en-planned-q">
+            <div className="oral-room-heading">
+              <h1 className="oral-question">Oral practice</h1>
+              <ExamProgress stage={stage} lang={lang} />
             </div>
 
-            <div className="oral-workspace--desktop-split">
-              <div className="oral-panel">
+            <div className="oral-workspace--desktop-split oral-room-grid">
+              <div className="oral-panel oral-room-tutor">
                 {renderExaminer(englishOpeningPrompt, submitFirstAnswer)}
                 {renderAnswerControls(englishOpeningPrompt, firstDraft, setFirstDraft, submitFirstAnswer)}
                 {editingFirstFromLaterStage && classification && (
@@ -1198,22 +1224,23 @@ export function OralPracticeApp() {
                   </button>
                 )}
               </div>
-              <div>{renderStimulusClip()}</div>
+              <div className="oral-room-context">
+                <h2 id="en-planned-q" className="oral-context-question">{activeTopic.question.en}</h2>
+                {renderStimulusClip(true)}
+              </div>
             </div>
           </section>
         )}
 
         {stage === 'en_interaction' && lang === 'en' && classification && (
-          <section className="oral-workspace" aria-labelledby="en-followup-q">
-            <div>
-              <p className="oral-eyebrow">{EN_STRINGS.interactionEyebrow}</p>
-              <h2 id="en-followup-q" className="oral-question">
-                {classification.followUpQuestion}
-              </h2>
+          <section className="oral-workspace oral-room" aria-labelledby="en-followup-q">
+            <div className="oral-room-heading">
+              <h1 className="oral-question">Oral practice</h1>
+              <ExamProgress stage={stage} lang={lang} />
             </div>
 
-            <div className="oral-workspace--desktop-split">
-              <div className="oral-panel">
+            <div className="oral-workspace--desktop-split oral-room-grid">
+              <div className="oral-panel oral-room-tutor">
                 {keyboardMode && <div className="oral-prev-card">
                   <div className="oral-prev-card__header">
                     <span className="oral-prev-card__label">
@@ -1239,25 +1266,28 @@ export function OralPracticeApp() {
                   submitFollowUpAnswer,
                 )}
 
-                {renderMobileClipDisclosure()}
               </div>
 
-              <div className="oral-followup-desktop-image">{renderStimulusClip()}</div>
+              <div className="oral-room-context">
+                <h2 id="en-followup-q" className="oral-context-question">{classification.followUpQuestion}</h2>
+                {renderMobileClipDisclosure()}
+                <div className="oral-followup-desktop-image">{renderStimulusClip(true)}</div>
+              </div>
             </div>
           </section>
         )}
 
         {stage === 'zh_reading' && lang === 'zh' && (
-          <section className="oral-workspace" aria-labelledby="zh-reading-title">
-            <div>
-              <p className="oral-eyebrow">{ZH_STRINGS.readingEyebrow}</p>
-              <h2 id="zh-reading-title" className="oral-question">
+          <section className={`oral-workspace${voiceExamStarted ? ' oral-room' : ''}`} aria-labelledby="zh-reading-title">
+            <div className="oral-room-heading">
+              <h1 id="zh-reading-title" className="oral-question" tabIndex={-1}>
                 {ZH_STRINGS.readingTitle}
-              </h2>
+              </h1>
+              <ExamProgress stage={stage} lang={lang} />
             </div>
 
-            <div className="oral-workspace--desktop-split">
-              <div className="oral-panel">
+            <div className={`oral-workspace--desktop-split${voiceExamStarted ? ' oral-room-grid oral-reading-grid' : ''}`}>
+              <div className="oral-panel oral-reading-passage">
                 <div className="oral-passage-card">
                   <div className="oral-passage-lines">
                     {activeTopic.readingLines.map((line, i) => (
@@ -1270,7 +1300,7 @@ export function OralPracticeApp() {
                 {!voiceExamStarted && renderStimulusClip()}
               </div>
 
-              <div className="oral-panel">
+              <div className={`oral-panel${voiceExamStarted ? ' oral-room-tutor' : ' oral-prep-panel'}`}>
                 {renderExaminer(MANDARIN_READING_INTRO, finishMandarinReading)}
                 {keyboardMode ? (
                   <>
@@ -1303,35 +1333,34 @@ export function OralPracticeApp() {
         )}
 
         {stage === 'zh_conv_1' && lang === 'zh' && (
-          <section className="oral-workspace" aria-labelledby="zh-conv1-q">
-            <div>
-              <p className="oral-eyebrow">{ZH_STRINGS.conversation1Eyebrow}</p>
-              <h2 id="zh-conv1-q" className="oral-question">
-                {activeTopic.question.zh}
-              </h2>
+          <section className="oral-workspace oral-room" aria-labelledby="zh-conv1-q">
+            <div className="oral-room-heading">
+              <h1 className="oral-question">口试练习</h1>
+              <ExamProgress stage={stage} lang={lang} />
             </div>
 
-            <div className="oral-workspace--desktop-split">
-              <div className="oral-panel">
+            <div className="oral-workspace--desktop-split oral-room-grid">
+              <div className="oral-panel oral-room-tutor">
                 {renderExaminer(activeTopic.question.zh, submitFirstAnswer)}
                 {renderAnswerControls(activeTopic.question.zh, firstDraft, setFirstDraft, submitFirstAnswer)}
               </div>
-              <div>{renderStimulusClip()}</div>
+              <div className="oral-room-context">
+                <h2 id="zh-conv1-q" className="oral-context-question">{activeTopic.question.zh}</h2>
+                {renderStimulusClip(true)}
+              </div>
             </div>
           </section>
         )}
 
         {stage === 'zh_conv_2' && lang === 'zh' && classification && (
-          <section className="oral-workspace" aria-labelledby="zh-conv2-q">
-            <div>
-              <p className="oral-eyebrow">{ZH_STRINGS.conversation2Eyebrow}</p>
-              <h2 id="zh-conv2-q" className="oral-question">
-                {classification.followUpQuestion}
-              </h2>
+          <section className="oral-workspace oral-room" aria-labelledby="zh-conv2-q">
+            <div className="oral-room-heading">
+              <h1 className="oral-question">口试练习</h1>
+              <ExamProgress stage={stage} lang={lang} />
             </div>
 
-            <div className="oral-workspace--desktop-split">
-              <div className="oral-panel">
+            <div className="oral-workspace--desktop-split oral-room-grid">
+              <div className="oral-panel oral-room-tutor">
                 {keyboardMode && <div className="oral-prev-card">
                   <div className="oral-prev-card__header">
                     <span className="oral-prev-card__label">
@@ -1357,10 +1386,13 @@ export function OralPracticeApp() {
                   submitFollowUpAnswer,
                 )}
 
-                {renderMobileClipDisclosure()}
               </div>
 
-              <div className="oral-followup-desktop-image">{renderStimulusClip()}</div>
+              <div className="oral-room-context">
+                <h2 id="zh-conv2-q" className="oral-context-question">{classification.followUpQuestion}</h2>
+                {renderMobileClipDisclosure()}
+                <div className="oral-followup-desktop-image">{renderStimulusClip(true)}</div>
+              </div>
             </div>
           </section>
         )}
@@ -1385,12 +1417,10 @@ export function OralPracticeApp() {
           />
         )}
 
-        {stage !== 'entry' && (
-          <div className="oral-footer-link">
-            <a href={`/plan/?lang=${displayLang}`}>{lang === 'zh' ? '口试训练计划' : 'Oral training plan'}</a>
-            <a href="/math">{activeStrings.mathLinkLabel}</a>
-          </div>
-        )}
+        <footer className="oral-footer-link">
+          <p>{displayLang === 'zh' ? ZH_STRINGS.entryPrivacyNote : EN_STRINGS.entryPrivacyNote}</p>
+          <a href="/math">{displayLang === 'zh' ? ZH_STRINGS.mathsPracticeLabel : EN_STRINGS.mathsPracticeLabel}</a>
+        </footer>
       </main>
     </div>
   );
@@ -1425,48 +1455,51 @@ function FeedbackView({
   const feedback = generateTopicFeedback(topicId, route, firstAnswer, followUpAnswer, lang);
 
   return (
-    <section className="oral-workspace" aria-labelledby="feedback-heading">
-      <div>
-        <p className="oral-eyebrow">{strings.feedbackEyebrow}</p>
-        <h2 id="feedback-heading" className="oral-question">
-          {strings.feedbackTitle}
-        </h2>
-      </div>
+    <section className="oral-workspace oral-coaching" aria-labelledby="feedback-heading">
+      <h1 id="feedback-heading" className="oral-question">{strings.feedbackEyebrow}</h1>
 
       <div className="oral-workspace--desktop-split">
-        <div className="oral-feedback-card">
-          <div className="oral-prev-card">
-            <div className="oral-prev-card__header">
-              <span className="oral-prev-card__label">{strings.previousAnswerLabel}</span>
-              {onEditFirst && (
-                <button
-                  type="button"
-                  className="oral-link-btn oral-link-btn--sm"
-                  onClick={onEditFirst}
-                >
-                  {strings.editPreviousAnswer}
-                </button>
-              )}
+        <div className="oral-coaching-notes">
+          <div className="oral-coaching-lead">
+            <h2>{lang === 'zh' ? '下一步' : 'Your next step'}</h2>
+            <p>{feedback.suggestion}</p>
+          </div>
+          <div className="oral-feedback-card">
+            <p className="oral-feedback-acknowledgement">{feedback.acknowledgement}</p>
+            <div className="oral-prev-card">
+              <div className="oral-prev-card__header">
+                <span className="oral-prev-card__label">{strings.previousAnswerLabel}</span>
+                {onEditFirst && (
+                  <button
+                    type="button"
+                    className="oral-link-btn oral-link-btn--sm"
+                    onClick={onEditFirst}
+                  >
+                    {strings.editPreviousAnswer}
+                  </button>
+                )}
+              </div>
+              <p className="oral-prev-card__body">{firstAnswer}</p>
             </div>
-            <p className="oral-prev-card__body">{firstAnswer}</p>
-          </div>
 
-          <div className="oral-prev-card">
-            <div className="oral-prev-card__label" style={{ marginBottom: '0.25rem' }}>
-              {followUpQuestion}
+            <div className="oral-prev-card">
+              <div className="oral-prev-card__label" style={{ marginBottom: '0.25rem' }}>
+                {followUpQuestion}
+              </div>
+              <p className="oral-prev-card__body">{followUpAnswer}</p>
             </div>
-            <p className="oral-prev-card__body">{followUpAnswer}</p>
-          </div>
 
-          <div>
-            <p style={{ margin: '0 0 0.45rem', fontWeight: 600 }}>{feedback.acknowledgement}</p>
-            <p style={{ margin: 0 }}>{feedback.suggestion}</p>
+            <div className="oral-example-box">{feedback.exampleSentence}</div>
           </div>
-
-          <div className="oral-example-box">{feedback.exampleSentence}</div>
 
           <div className="oral-actions-row">
-            <button type="button" className="oral-btn-primary" onClick={onRetryFollowUp}>
+            <a className="oral-btn-secondary oral-coaching-plan" href={`/plan/?lang=${lang}`}>
+              {lang === 'zh' ? '训练计划' : 'Training plan'}
+            </a>
+            <button type="button" className="oral-btn-primary" onClick={onRestart}>
+              {strings.feedbackRestartBtn} <ArrowRightIcon />
+            </button>
+            <button type="button" className="oral-btn-secondary" onClick={onRetryFollowUp}>
               {strings.feedbackRetryBtn}
             </button>
             {onEditFirst && (
@@ -1476,9 +1509,6 @@ function FeedbackView({
             )}
             <button type="button" className="oral-btn-secondary" onClick={onNewTopic}>
               {lang === 'zh' ? '换一个题目练习' : 'Try another topic'}
-            </button>
-            <button type="button" className="oral-btn-secondary" onClick={onRestart}>
-              {strings.feedbackRestartBtn}
             </button>
           </div>
         </div>
