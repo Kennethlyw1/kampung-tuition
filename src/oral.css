@@ -1307,6 +1307,10 @@
     padding-block: 0.45rem;
   }
 
+  .oral-entry-image {
+    min-height: 180px;
+  }
+
   .oral-examiner-card,
   .oral-reading-passage {
     scroll-margin-top: 3.9rem;

@@ -12,7 +12,7 @@ import {
   type PracticeTopicId,
   type TopicFollowUp,
 } from './data/practiceTopics';
-import { isSpokenRepeatRequest } from './lib/oralRepeat';
+import { getSpokenRepeatTarget } from './lib/oralRepeat';
 import {
   ENGLISH_EXAMINER_INTRO,
   MANDARIN_READING_INTRO,
@@ -262,6 +262,7 @@ export function OralPracticeApp() {
   const [ttsStatusMsg, setTtsStatusMsg] = useState('');
   const [tutorPlaybackActive, setTutorPlaybackActive] = useState(false);
   const [tutorAudio, setTutorAudio] = useState<HTMLAudioElement | null>(null);
+  const [tutorCaptionOverride, setTutorCaptionOverride] = useState<string | null>(null);
   const [turnState, setTurnState] = useState<TurnActivityState>('idle');
 
   const [speechCtrl] = useState(() => new OralSpeechController());
@@ -274,8 +275,9 @@ export function OralPracticeApp() {
   const requestingMicPermissionRef = useRef(false);
   const mutedRef = useRef(false);
   const readingPassageRef = useRef<HTMLDivElement>(null);
+  const firstQuestionRef = useRef('');
   const playTutorPromptRef = useRef<
-    ((spokenText: string, targetLang: OralLanguage, onVoiceAnswer?: (text: string) => void) => Promise<void>) | null
+    ((spokenText: string, targetLang: OralLanguage, onVoiceAnswer?: (text: string) => void, resumePrompt?: string) => Promise<void>) | null
   >(null);
 
   const activeStrings = lang === 'zh' ? ZH_STRINGS : EN_STRINGS;
@@ -301,6 +303,7 @@ export function OralPracticeApp() {
   const stopTutorPlayback = useCallback(() => {
     speechCtrl.cancelAll();
     setTutorAudio(null);
+    setTutorCaptionOverride(null);
     setTutorPlaybackActive(false);
     setTurnState('idle');
   }, [speechCtrl]);
@@ -425,12 +428,16 @@ export function OralPracticeApp() {
           ) {
             return;
           }
-          if (isSpokenRepeatRequest(text, listenLang)) {
+          const repeatTarget = getSpokenRepeatTarget(text, listenLang);
+          if (repeatTarget) {
             if (mutedRef.current || !promptText.trim()) {
               setTurnState('idle');
               return;
             }
-            void playTutorPromptRef.current?.(promptText, listenLang, onVoiceAnswer);
+            const repeatedText = repeatTarget === 'earlier' && firstQuestionRef.current
+              ? firstQuestionRef.current
+              : promptText;
+            void playTutorPromptRef.current?.(repeatedText, listenLang, onVoiceAnswer, promptText);
             return;
           }
           onVoiceAnswer(text);
@@ -465,6 +472,7 @@ export function OralPracticeApp() {
       spokenText: string,
       targetLang: OralLanguage,
       onVoiceAnswer?: (text: string) => void,
+      resumePrompt = spokenText,
     ) => {
       const epoch = sessionEpochRef.current;
       const startLang = targetLang;
@@ -475,6 +483,7 @@ export function OralPracticeApp() {
       }
       setTtsStatusMsg('');
       setTutorAudio(null);
+      setTutorCaptionOverride(resumePrompt === spokenText ? null : spokenText);
       setTutorPlaybackActive(true);
       setTurnState('idle');
       const playback = speechCtrl.speakLocal(spokenText, targetLang, muted, {
@@ -503,10 +512,11 @@ export function OralPracticeApp() {
         return;
       }
       setTutorAudio(null);
+      setTutorCaptionOverride(null);
       setTutorPlaybackActive(false);
       setTurnState('idle');
       if (res.played && onVoiceAnswer) {
-        startMicForCurrentTurn(spokenText, onVoiceAnswer);
+        startMicForCurrentTurn(resumePrompt, onVoiceAnswer);
       }
     },
     [muted, speechCtrl, startMicForCurrentTurn],
@@ -523,6 +533,7 @@ export function OralPracticeApp() {
   const startFreshSession = useCallback(
     (targetLang: OralLanguage, nextTopicId?: PracticeTopicId) => {
       cancelActiveTurn();
+      firstQuestionRef.current = '';
       setPendingSwitchLang(null);
       if (activeLanguageRef.current !== targetLang) {
         installInterruptedByHideRef.current = false;
@@ -685,12 +696,15 @@ export function OralPracticeApp() {
     cancelActiveTurn();
     setReadingDraft(text);
     setStage('zh_conv_1');
-    void playTutorPrompt(activeTopic.question.zh, 'zh', submitFirstAnswer);
+    const question = activeTopic.question.zh;
+    firstQuestionRef.current = question;
+    void playTutorPrompt(question, 'zh', submitFirstAnswer);
   };
 
   const startEnglishExam = () => {
     setVoiceExamStarted(true);
     setStage('en_planned');
+    firstQuestionRef.current = englishOpeningPrompt;
     void playTutorPrompt(englishOpeningPrompt, 'en', submitFirstAnswer);
   };
 
@@ -845,10 +859,12 @@ export function OralPracticeApp() {
         lang={lang}
         turnState={turnState}
         confirmed={confirmed}
-        captionText={spokenText}
+        captionText={tutorCaptionOverride ?? spokenText}
         tutorAudio={tutorAudio}
         learnerTurn={recognitionBusy && !readingPassageTurnActive ? renderActiveTurnPanel() : undefined}
-        ttsStatusMsg={ttsStatusMsg}
+        ttsStatusMsg={ttsStatusMsg || (tutorCaptionOverride
+          ? (lang === 'zh' ? '正在重播第一道题。请继续回答追问。' : 'Repeating the first question. Your follow-up is still open.')
+          : '')}
         muted={muted}
         playbackActive={tutorPlaybackActive}
         onPlay={play}

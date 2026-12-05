@@ -27,14 +27,107 @@ const status = document.querySelector('#status');
 const caption = document.querySelector('#tutor-caption');
 const stimulus = document.querySelector('#practice-video');
 const portrait = document.querySelector('#examiner-image');
+const examinerMouth = document.querySelector('.examiner-mouth');
 const readingPassage = document.querySelector('#reading-passage');
+const reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)');
+
+const MOUTH_FFT_SIZE = 256;
+const MOUTH_SILENCE_FLOOR = 0.015;
+const MOUTH_SPEECH_CEILING = 0.18;
+const MOUTH_ATTACK_MS = 45;
+const MOUTH_RELEASE_MS = 95;
+const MOUTH_REST_EPSILON = 0.015;
 
 let config;
 let currentSession;
 
+function setMouthOpacity(level) {
+  if (!examinerMouth) return;
+  const clamped = level <= MOUTH_REST_EPSILON || reducedMotion?.matches ? 0 : Math.min(1, level);
+  examinerMouth.style.opacity = clamped === 0 ? '0' : clamped.toFixed(3);
+}
+
+function stopMouthMotion(session) {
+  if (session?.mouthFrame) {
+    cancelAnimationFrame(session.mouthFrame);
+    session.mouthFrame = 0;
+  }
+  if (session) {
+    session.mouthLevel = 0;
+    session.mouthTickAt = 0;
+  }
+  setMouthOpacity(0);
+}
+
+function ensureOutputAnalyser(session) {
+  if (!session?.context) return null;
+  if (session.outputAnalyser) return session.outputAnalyser;
+  const analyser = session.context.createAnalyser();
+  analyser.fftSize = MOUTH_FFT_SIZE;
+  analyser.smoothingTimeConstant = 0;
+  analyser.connect(session.context.destination);
+  session.outputAnalyser = analyser;
+  session.outputSamples = new Float32Array(analyser.fftSize);
+  return analyser;
+}
+
+function sampleOutputLevel(session) {
+  const analyser = session.outputAnalyser;
+  const samples = session.outputSamples;
+  if (!analyser || !samples) return 0;
+  analyser.getFloatTimeDomainData(samples);
+  let sumSquares = 0;
+  for (let index = 0; index < samples.length; index++) {
+    const sample = samples[index];
+    sumSquares += sample * sample;
+  }
+  const rms = Math.sqrt(sumSquares / samples.length);
+  if (rms <= MOUTH_SILENCE_FLOOR) return 0;
+  const normalized = Math.min(1, (rms - MOUTH_SILENCE_FLOOR) / (MOUTH_SPEECH_CEILING - MOUTH_SILENCE_FLOOR));
+  return Math.pow(normalized, 0.72);
+}
+
+function isTutorAudioActive(session) {
+  if (!session || currentSession !== session || examiner.dataset.state !== 'speaking') return false;
+  if (session.sources.size > 0) return true;
+  return Boolean(session.player && !session.player.paused && !session.player.ended);
+}
+
+function startMouthMotion(session) {
+  if (!session || !examinerMouth || examinerMouth.hidden || reducedMotion?.matches) {
+    stopMouthMotion(session);
+    return;
+  }
+  if (!session.outputAnalyser || !isTutorAudioActive(session)) {
+    stopMouthMotion(session);
+    return;
+  }
+  if (session.mouthFrame) return;
+
+  const step = (now) => {
+    if (!isTutorAudioActive(session) || reducedMotion?.matches || !session.outputAnalyser) {
+      stopMouthMotion(session);
+      return;
+    }
+    const dtMs = session.mouthTickAt ? Math.min(100, Math.max(1, now - session.mouthTickAt)) : 16;
+    session.mouthTickAt = now;
+    const target = sampleOutputLevel(session);
+    const tauMs = target > session.mouthLevel ? MOUTH_ATTACK_MS : MOUTH_RELEASE_MS;
+    const blend = 1 - Math.exp(-dtMs / tauMs);
+    let next = session.mouthLevel + (target - session.mouthLevel) * blend;
+    if (target === 0 && next < MOUTH_REST_EPSILON) next = 0;
+    session.mouthLevel = next;
+    setMouthOpacity(next);
+    session.mouthFrame = requestAnimationFrame(step);
+  };
+
+  session.mouthFrame = requestAnimationFrame(step);
+}
+
 function renderState(state, message) {
   examiner.dataset.state = state;
   status.textContent = message;
+  if (state !== 'speaking') stopMouthMotion(currentSession);
 }
 
 function refreshControls() {
@@ -49,6 +142,7 @@ function refreshControls() {
 }
 
 function clearOutput(session) {
+  stopMouthMotion(session);
   for (const source of session.sources) {
     source.onended = null;
     source.stop();
@@ -61,9 +155,14 @@ function clearOutput(session) {
 function stopSession(session, message, state = 'idle') {
   if (!session || currentSession !== session) return;
   currentSession = null;
+  stopMouthMotion(session);
   clearTimeout(session.deadline);
   clearTimeout(session.mockWait);
   session.abort.abort();
+  if (session.mockSource) {
+    session.mockSource.disconnect();
+    session.mockSource = null;
+  }
   if (session.player) {
     session.player.pause();
     session.player.removeAttribute('src');
@@ -76,6 +175,11 @@ function stopSession(session, message, state = 'idle') {
   }
   session.microphone?.disconnect();
   clearOutput(session);
+  if (session.outputAnalyser) {
+    session.outputAnalyser.disconnect();
+    session.outputAnalyser = null;
+    session.outputSamples = null;
+  }
   if (session.context) void session.context.close().catch(() => {});
   if (session.socket && session.socket.readyState < WebSocket.CLOSING) session.socket.close(1000);
   caption.hidden = true;
@@ -85,17 +189,39 @@ function stopSession(session, message, state = 'idle') {
 }
 
 function playMockClip(session, filename, finished) {
+  stopMouthMotion(session);
+  if (session.mockSource) {
+    session.mockSource.disconnect();
+    session.mockSource = null;
+  }
   const clip = new Audio(`./audio/${filename}`);
   session.player = clip;
+  if (window.AudioContext) {
+    try {
+      session.context ??= new window.AudioContext();
+      void session.context.resume().catch(() => {});
+      const analyser = ensureOutputAnalyser(session);
+      if (analyser) {
+        session.mockSource = session.context.createMediaElementSource(clip);
+        session.mockSource.connect(analyser);
+      }
+    } catch {
+      // Fall back to direct media playback if Web Audio routing is unavailable.
+    }
+  }
   const active = () => currentSession === session && session.player === clip;
   const failed = () => {
     if (active()) stopSession(session, 'The mock audio could not play. Try starting again.', 'error');
   };
   clip.addEventListener('playing', () => {
-    if (active()) renderState('speaking', 'Mock tutor speaking · prerecorded audio');
+    if (!active()) return;
+    renderState('speaking', 'Mock tutor speaking · prerecorded audio');
+    startMouthMotion(session);
   }, { once: true });
   clip.addEventListener('ended', () => {
-    if (active()) finished();
+    if (!active()) return;
+    stopMouthMotion(session);
+    finished();
   }, { once: true });
   clip.addEventListener('error', failed, { once: true });
   void clip.play().catch(failed);
@@ -119,6 +245,7 @@ function updateLiveStatus(session) {
   session.listening = session.turnComplete && session.sources.size === 0;
   if (session.sources.size > 0) {
     renderState('speaking', 'Tutor speaking · microphone audio paused');
+    startMouthMotion(session);
   } else if (session.listening) {
     renderState('listening', 'Listening · reply aloud when ready');
   } else {
@@ -143,7 +270,7 @@ function enqueueOutput(session, inlineData) {
   session.turnComplete = false;
   const source = session.context.createBufferSource();
   source.buffer = buffer;
-  source.connect(session.context.destination);
+  source.connect(ensureOutputAnalyser(session) ?? session.context.destination);
   source.onended = () => {
     source.disconnect();
     session.sources.delete(source);
@@ -270,6 +397,9 @@ function startSession() {
     sources: new Set(),
     nextOutputAt: 0,
     receive: Promise.resolve(),
+    mouthFrame: 0,
+    mouthLevel: 0,
+    mouthTickAt: 0,
   };
   currentSession = session;
   refreshControls();
@@ -308,7 +438,22 @@ document.addEventListener('visibilitychange', () => {
   if (document.hidden && currentSession?.socket) stopSession(currentSession, 'Preview stopped when you left this tab.');
 });
 stimulus.addEventListener('error', () => { stimulus.hidden = true; });
-portrait.addEventListener('error', () => { portrait.hidden = true; });
+portrait.addEventListener('error', () => {
+  portrait.hidden = true;
+  if (examinerMouth) examinerMouth.hidden = true;
+  stopMouthMotion(currentSession);
+});
+examinerMouth?.addEventListener('error', () => {
+  examinerMouth.hidden = true;
+  stopMouthMotion(currentSession);
+});
+reducedMotion?.addEventListener?.('change', () => {
+  if (reducedMotion.matches) {
+    stopMouthMotion(currentSession);
+  } else if (currentSession && examiner.dataset.state === 'speaking') {
+    startMouthMotion(currentSession);
+  }
+});
 languageSelect.addEventListener('change', refreshControls);
 
 async function loadConfig() {

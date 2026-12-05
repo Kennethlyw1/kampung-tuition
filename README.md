@@ -12,7 +12,7 @@ The training planner at `/plan/` recommends weekly sessions after the learner ch
 ## Try the demo
 
 1. Open the school recess demo in a browser that supports on-device speech recognition. Choose **English** and select **Start practice**. Play the 15-second scene and install the local speech pack if prompted.
-2. Select **Start spoken exam** and allow the microphone. When the examiner finishes, say “We would talk more with friends.” The examiner hears the completed answer and asks about activities at recess. In a new attempt, say “I sometimes need to contact my parents” to hear a question about a fair rule for calling home.
+2. Use **Test speaker** to hear a short sample. Then select **Start spoken exam** and allow the microphone. When the examiner finishes, say “We would talk more with friends.” At the follow-up, say “Could you repeat the first question?” The examiner repeats the opening question and still waits for your follow-up answer.
 3. Choose **华语**, review the scene and passage, then select **开始口试**. Read the passage aloud when prompted. The examiner continues to the conversation after hearing the reading.
 
 The animated examiner plays bundled English and Mandarin speech. An on-device language pack and microphone permission are required for the spoken exam. The examiner closes the microphone while speaking and listens when it is the learner’s turn. Answers stay in the browser session, and coaching focuses on developing the learner's ideas. The app assigns no exam or pronunciation score. [On-device speech recognition](https://developer.mozilla.org/en-US/docs/Web/API/Web_Speech_API/Using_the_Web_Speech_API#on-device_speech_recognition)

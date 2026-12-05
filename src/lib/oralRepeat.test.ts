@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { isSpokenRepeatRequest } from './oralRepeat';
+import { getSpokenRepeatTarget, isSpokenRepeatRequest } from './oralRepeat';
 
 describe('spoken repeat requests', () => {
   it.each([
@@ -15,6 +15,7 @@ describe('spoken repeat requests', () => {
     'WHAT WAS THE QUESTION AGAIN？',
     '  Pardon?  ',
   ])('recognizes the English request %s', (utterance) => {
+    expect(getSpokenRepeatTarget(utterance, 'en')).toBe('current');
     expect(isSpokenRepeatRequest(utterance, 'en')).toBe(true);
   });
 
@@ -29,7 +30,44 @@ describe('spoken repeat requests', () => {
     '不好意思，我 沒 聽 清楚。',
     '麻烦再说一次。',
   ])('recognizes the Mandarin request %s', (utterance) => {
+    expect(getSpokenRepeatTarget(utterance, 'zh')).toBe('current');
     expect(isSpokenRepeatRequest(utterance, 'zh')).toBe(true);
+  });
+
+  it.each([
+    'Could you repeat the first question?',
+    'Please repeat the previous question.',
+    'Sorry, could you ask your earlier question again, please?',
+    'Can you repeat question number one?',
+  ])('recognizes the earlier English question in %s', (utterance) => {
+    expect(getSpokenRepeatTarget(utterance, 'en')).toBe('earlier');
+    expect(isSpokenRepeatRequest(utterance, 'en')).toBe(true);
+  });
+
+  it.each([
+    '可以重复第一个问题吗？',
+    '请再问一遍上一道题。',
+    '請您再問一遍上一道題。',
+    '老師，可以把第一個問題再說一遍嗎？',
+    '可以重複第１個問題嗎？',
+    '能重复一下之前的问题吗？',
+  ])('recognizes the earlier Mandarin question in %s', (utterance) => {
+    expect(getSpokenRepeatTarget(utterance, 'zh')).toBe('earlier');
+    expect(isSpokenRepeatRequest(utterance, 'zh')).toBe(true);
+  });
+
+  it.each([
+    ['en', 'I think the first question asks about using a phone.'],
+    ['en', 'Could you repeat the first question? I think we should allow phones.'],
+    ['en', 'My friend asked the teacher to repeat the previous question.'],
+    ['en', 'The previous question.'],
+    ['zh', '我想第一个问题是关于课间使用手机的。'],
+    ['zh', '请再问一遍上一道题，因为我觉得学生应该少拿一点。'],
+    ['zh', '我会请老师再问一遍上一道题。'],
+    ['zh', '第一道题。'],
+  ] as const)('does not divert a regular %s response beginning with %s', (lang, utterance) => {
+    expect(getSpokenRepeatTarget(utterance, lang)).toBeNull();
+    expect(isSpokenRepeatRequest(utterance, lang)).toBe(false);
   });
 
   it.each([
@@ -63,5 +101,7 @@ describe('spoken repeat requests', () => {
   it('only uses the patterns for the active exam language', () => {
     expect(isSpokenRepeatRequest('Please repeat the question.', 'zh')).toBe(false);
     expect(isSpokenRepeatRequest('请再说一遍。', 'en')).toBe(false);
+    expect(getSpokenRepeatTarget('Please repeat the first question.', 'zh')).toBeNull();
+    expect(getSpokenRepeatTarget('请再问一遍第一道题。', 'en')).toBeNull();
   });
 });

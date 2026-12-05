@@ -18,6 +18,168 @@ if (process.env.KAMPUNG_LIVE_HOSTED === '1') {
   }
 }
 
+const JUDGES_UNAVAILABLE_HTML = `<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Kampung Tuition | Judges preview unavailable</title>
+    <style>
+      @font-face {
+        font-family: "Instrument Serif";
+        src: url("/fonts/InstrumentSerif-Regular.ttf") format("truetype");
+        font-weight: 400;
+        font-display: swap;
+      }
+      :root {
+        color-scheme: light;
+        --canvas: #f5f1e8;
+        --ivory: #fdf9f0;
+        --evergreen: #102c25;
+        --jade: #194f3a;
+        --muted: #4a5a50;
+        --rule: #d9d0bd;
+        --lime: #d5ecab;
+        --focus: #0b57d0;
+        --display: "Instrument Serif", Georgia, "Times New Roman", serif;
+      }
+      * { box-sizing: border-box; }
+      body {
+        margin: 0;
+        min-block-size: 100vh;
+        display: flex;
+        flex-direction: column;
+        background: var(--canvas);
+        color: var(--evergreen);
+        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+        line-height: 1.52;
+        -webkit-font-smoothing: antialiased;
+      }
+      header {
+        background: var(--evergreen);
+        color: var(--canvas);
+        border-bottom: 1px solid rgb(255 255 255 / 14%);
+      }
+      .bar {
+        max-inline-size: 64rem;
+        margin-inline: auto;
+        padding: 0.7rem clamp(0.9rem, 4vw, 2rem);
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 0.75rem;
+      }
+      .brand {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.65rem;
+        font-family: var(--display);
+        font-size: clamp(1.25rem, 3.5vw, 1.65rem);
+        line-height: 1;
+        white-space: nowrap;
+      }
+      .mark {
+        display: grid;
+        grid-template: repeat(2, 0.5rem) / repeat(2, 0.5rem);
+        gap: 2px;
+        flex: none;
+      }
+      .mark i {
+        border-radius: 2px;
+        background: var(--lime);
+      }
+      .tag {
+        font-size: 0.8rem;
+        font-weight: 600;
+        color: #e2e9d8;
+        white-space: nowrap;
+      }
+      main {
+        flex: 1;
+        display: grid;
+        place-items: center;
+        padding: clamp(0.85rem, 3.5vw, 3rem) clamp(0.85rem, 4vw, 1.5rem);
+      }
+      .card {
+        width: 100%;
+        max-inline-size: 34rem;
+        background: var(--ivory);
+        border: 1px solid var(--rule);
+        border-radius: 1.15rem;
+        padding: clamp(1rem, 3.5vw, 2.25rem);
+        box-shadow: 0 14px 34px -26px rgb(16 44 37 / 45%);
+      }
+      h1 {
+        margin: 0;
+        font-family: var(--display);
+        font-weight: 400;
+        font-size: clamp(1.6rem, 5.5vw, 2.55rem);
+        line-height: 1.08;
+        letter-spacing: -0.02em;
+        text-wrap: balance;
+      }
+      p {
+        margin: 0.65rem 0 0;
+        color: var(--muted);
+        font-size: clamp(0.88rem, 2.5vw, 0.95rem);
+      }
+      .actions {
+        margin-top: 1rem;
+      }
+      .cta {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        min-block-size: 2.85rem;
+        padding: 0.6rem 1.2rem;
+        border-radius: 0.75rem;
+        background: var(--evergreen);
+        color: var(--ivory);
+        font-size: 0.94rem;
+        font-weight: 650;
+        text-decoration: none;
+        transition: background-color 140ms ease;
+      }
+      .cta:hover {
+        background: var(--jade);
+      }
+      .cta:focus-visible {
+        outline: 3px solid var(--focus);
+        outline-offset: 3px;
+      }
+      .tagline {
+        margin-top: 0.95rem;
+        padding-top: 0.75rem;
+        border-top: 1px solid var(--rule);
+        font-size: 0.82rem;
+        color: var(--muted);
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .cta { transition: none; }
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <div class="bar">
+        <span class="brand"><span class="mark" aria-hidden="true"><i></i><i></i><i></i><i></i></span>Kampung Tuition</span>
+        <span class="tag">Judges preview</span>
+      </div>
+    </header>
+    <main>
+      <section class="card" aria-labelledby="unavailable-title">
+        <h1 id="unavailable-title">Gemini 4 Live preview is awaiting project configuration</h1>
+        <p>English and Mandarin oral practice are available in the public app.</p>
+        <div class="actions">
+          <a class="cta" href="/practice/?topic=canteen-recess">Open oral practice</a>
+        </div>
+        <p class="tagline">Free AI Tutor for Lower Income Students with Limited Access to Tuition</p>
+      </section>
+    </main>
+  </body>
+</html>`;
+const JUDGES_UNAVAILABLE_BYTES = Buffer.byteLength(JUDGES_UNAVAILABLE_HTML);
+
 const MIME_TYPES = {
   '.html': 'text/html; charset=utf-8',
   '.js': 'application/javascript; charset=utf-8',
@@ -67,9 +229,14 @@ const server = http.createServer((req, res) => {
       return;
     }
     if (urlPath === '/judges' || urlPath === '/judges/') {
-      res.writeHead(503, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
-      res.end(req.method === 'HEAD' ? undefined :
-        '<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Kampung Tuition | Judges preview</title><main><h1>Gemini 4 Live judge demo</h1><p>The model connection is awaiting project configuration.</p><p><a href="/practice/">Open on-device oral practice</a></p></main></html>');
+      res.writeHead(503, {
+        'Content-Type': 'text/html; charset=utf-8',
+        'Content-Length': JUDGES_UNAVAILABLE_BYTES,
+        'Cache-Control': 'no-store',
+        'X-Content-Type-Options': 'nosniff',
+        'Referrer-Policy': 'no-referrer',
+      });
+      res.end(req.method === 'HEAD' ? undefined : JUDGES_UNAVAILABLE_HTML);
     } else {
       res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
       res.end(req.method === 'HEAD' ? undefined : 'Not found');

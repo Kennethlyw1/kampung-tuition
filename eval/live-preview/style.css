@@ -181,10 +181,12 @@ h1 {
 }
 
 .examiner-mouth {
+  --mouth-mask: radial-gradient(ellipse 10.5% 13% at 51.2% 52%, #000 58%, transparent 96%);
   position: absolute;
   inset: 0;
   opacity: 0;
-  mask-image: radial-gradient(ellipse 10% 10% at 51.2% 51%, #000 56%, transparent 94%);
+  -webkit-mask-image: var(--mouth-mask);
+  mask-image: var(--mouth-mask);
   pointer-events: none;
 }
 
@@ -532,28 +534,12 @@ body:has(#language option[value="zh"]:checked) .prompt-zh {
   }
 }
 
-@media (prefers-reduced-motion: no-preference) {
-  .examiner[data-state="speaking"] #examiner-image {
-    animation: examiner-gesture 2.6s ease-in-out infinite;
-  }
-
-  .examiner[data-state="speaking"] .examiner-mouth {
-    animation: examiner-gesture 2.6s ease-in-out infinite, examiner-mouth .95s linear infinite;
-  }
-}
-
 @media (prefers-reduced-motion: reduce) {
+  .examiner-mouth {
+    opacity: 0 !important;
+  }
+
   .controls button {
     transition: none;
   }
-}
-
-@keyframes examiner-gesture {
-  0%, 100% { transform: scale(1); }
-  50% { transform: translateY(-.7%) scale(1.025); }
-}
-
-@keyframes examiner-mouth {
-  0%, 30%, 65%, 100% { opacity: 0; }
-  13%, 47%, 80% { opacity: 1; }
 }

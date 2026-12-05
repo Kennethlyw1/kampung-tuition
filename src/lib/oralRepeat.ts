@@ -1,5 +1,10 @@
 import type { OralLanguage } from '../data/oralPractice';
 
+type RepeatTarget = 'current' | 'earlier' | null;
+
+const englishEarlierQuestion = /\b(?:the |your )?(?:(?:first|previous|earlier) question|question (?:number )?(?:one|1))\b/u;
+const mandarinEarlierQuestion = /(?:(?:第[一1]|上[一1]?|前[一1]?)(?:个|道)?(?:问题|题目|题)|(?:先前|之前)的(?:问题|题目))/u;
+
 const englishRequests = [
   /^(?:(?:can|could|would|will) you )?(?:please,? )?repeat(?: (?:it|that|yourself|the question|your question|what you (?:just )?said))?(?: (?:again|once more|one more time))?(?:,? please)?$/u,
   /^(?:(?:can|could|would|will) you )?(?:please,? )?(?:say|ask) (?:it|that|the question|your question|that question) (?:again|once more|one more time)(?:,? please)?$/u,
@@ -19,7 +24,14 @@ const traditionalToSimplified: Record<string, string> = {
   對: '对', 嗎: '吗', 講: '讲', 這: '这', 個: '个', 麼: '么', 沒: '没', 話: '话', 見: '见',
 };
 
-export function isSpokenRepeatRequest(text: string, lang: OralLanguage): boolean {
+function repeatTarget(text: string, earlierQuestion: RegExp, question: string, requests: readonly RegExp[]): RepeatTarget {
+  const withCurrentQuestion = text.replace(earlierQuestion, question);
+  // Normalize only the requested question; the complete utterance must still match a repeat command.
+  if (!requests.some((request) => request.test(withCurrentQuestion))) return null;
+  return withCurrentQuestion === text ? 'current' : 'earlier';
+}
+
+export function getSpokenRepeatTarget(text: string, lang: OralLanguage): RepeatTarget {
   const utterance = text.normalize('NFKC').replace(/^[\p{P}\s]+|[\p{P}\s]+$/gu, '');
 
   if (lang === 'zh') {
@@ -28,7 +40,7 @@ export function isSpokenRepeatRequest(text: string, lang: OralLanguage): boolean
       .replace(/\s+/gu, '')
       .replace(/^(?:(?:对不起|不好意思|抱歉|老师|老師|麻烦|麻煩)[,、。]?)+/u, '')
       .replace(/^请(?:你|您)/u, '');
-    return mandarinRequests.some((request) => request.test(normalized));
+    return repeatTarget(normalized, mandarinEarlierQuestion, '问题', mandarinRequests);
   }
 
   const normalized = utterance
@@ -36,5 +48,9 @@ export function isSpokenRepeatRequest(text: string, lang: OralLanguage): boolean
     .replace(/[‘’ʼ]/gu, "'")
     .replace(/\s+/gu, ' ')
     .replace(/^(?:sorry|excuse me|pardon(?: me)?)(?:[,.—–-]\s*| )/u, '');
-  return englishRequests.some((request) => request.test(normalized));
+  return repeatTarget(normalized, englishEarlierQuestion, 'the question', englishRequests);
+}
+
+export function isSpokenRepeatRequest(text: string, lang: OralLanguage): boolean {
+  return getSpokenRepeatTarget(text, lang) !== null;
 }
