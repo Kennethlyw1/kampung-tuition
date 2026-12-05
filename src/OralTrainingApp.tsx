@@ -173,6 +173,7 @@ export default function OralTrainingApp() {
   const [plans, setPlans] = useState(loadPlans);
   const [weekOffset, setWeekOffset] = useState(0);
   const [storageError, setStorageError] = useState(false);
+  const dateInput = useRef<HTMLInputElement>(null);
   const focusSelect = useRef<HTMLSelectElement>(null);
 
   const { settings, completed } = plans[language];
@@ -249,7 +250,7 @@ export default function OralTrainingApp() {
             <div className="training-fields">
               <div className="training-field">
                 <label htmlFor="training-date">{copy.examDate}</label>
-                <input id="training-date" type="date" value={settings.examDate} aria-describedby="training-date-hint"
+                <input id="training-date" ref={dateInput} type="date" value={settings.examDate} aria-describedby="training-date-hint"
                   onChange={(event) => { updateSettings({ examDate: event.currentTarget.value }); setWeekOffset(0); }} />
                 <small id="training-date-hint">{copy.examHint} <a href="https://www.seab.gov.sg/secondary-education-certificate-sec/" target="_blank" rel="noreferrer">{copy.official}</a></small>
               </div>
@@ -282,7 +283,7 @@ export default function OralTrainingApp() {
               </div>
             </div>
             {customSettings && <button type="button" className="training-secondary"
-              onClick={() => { storePlan({ settings: defaults, completed }); setWeekOffset(0); }}>
+              onClick={() => { storePlan({ settings: defaults, completed }); setWeekOffset(0); dateInput.current?.focus(); }}>
               {copy.reset}
             </button>}
             <p className="training-save" role="status">{storageError ? copy.storageError : copy.saved}</p>

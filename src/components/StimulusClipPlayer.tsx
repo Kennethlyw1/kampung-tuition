@@ -71,7 +71,7 @@ export function StimulusClipPlayer({
           muted
           playsInline
           controls
-          preload="metadata"
+          preload="none"
           aria-label={description}
           onPlay={() => setIsPlaying(true)}
           onPause={() => setIsPlaying(false)}
