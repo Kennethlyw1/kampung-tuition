@@ -2,7 +2,7 @@
 
 **Free AI Tutor for Lower Income Students with Limited Access to Tuition**
 
-[Public school recess practice on Cloud Run](https://kampung-tuition-695576423495.asia-southeast1.run.app/practice/?topic=canteen-recess) · [Cloud Run landing page](https://kampung-tuition-695576423495.asia-southeast1.run.app/) · [Demo video (1:58)](https://github.com/Kennethlyw1/kampung-tuition/releases/download/justbuildlah-2026/Kampung-Tuition-Natural-Tutor-Demo.mp4)
+[Public school recess practice on Cloud Run](https://kampung-tuition-695576423495.asia-southeast1.run.app/practice/?topic=canteen-recess) · [Cloud Run landing page](https://kampung-tuition-695576423495.asia-southeast1.run.app/) · [Demo video (2:53)](https://github.com/Kennethlyw1/kampung-tuition/releases/download/justbuildlah-2026/Kampung-Tuition-Extended-Demo.mp4)
 
 Mobile-first, voice-only bilingual secondary-school **oral practice** (**口试练习**) app for a Singapore community tuition centre.
 Choose English or Mandarin at `/practice/`. Sessions rotate between school recess, food waste, and peer support. Use `?topic=canteen-recess`, `?topic=food-waste`, or `?topic=peer-support` to open a specific practice topic. The Secondary 1 maths lesson is at `/math`.
@@ -68,7 +68,7 @@ For the final check only, set `KAMPUNG_ORAL_PROVIDER=google`, `GEMINI_API_KEY`, 
 
 The invited adult judging experience at `/judges/` streams microphone audio to `gemini-4-live` for spoken English or Mandarin dialogue. The main Cloud Run URL redirects there when hosted Live is configured. The browser receives only a short-lived single-use token, scoped to the model and oral-exam instructions. Share the invitation through the judges' submission channel. [Gemini 4 Live](https://aistudio.google.com/docs/models/gemini-4-live) · [Ephemeral tokens](https://aistudio.google.com/docs/live-api/ephemeral-tokens)
 
-Hosted English verification passed in one session on Cloud Run revision `00010-j9f`. The tutor played a prompt, accepted a synthetic adult spoken answer, returned a live follow-up, and repeated that follow-up with similar wording when asked aloud. Physical microphone testing and hosted Live Mandarin verification are pending.
+Hosted English verification passed in one session on Cloud Run revision `00010-j9f`. The tutor played a prompt, accepted a synthetic adult spoken answer, returned a live follow-up, and repeated that follow-up with similar wording when asked aloud. Desktop Chrome reached on-device microphone listening. In a separate hosted Mandarin check, the tutor spoke after a synthetic reading. The automated test could not confirm the expected conversation question.
 
 Run `npm run demo:live` on Node 22.18+ to open the localhost simulation without credentials or API calls. `npm run demo:live -- --live` starts the localhost developer test with a Google project key set in `GEMINI_API_KEY`.
 
