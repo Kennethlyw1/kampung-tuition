@@ -1,0 +1,38 @@
+[
+  {
+    "id": "addition-own-words",
+    "question": "If x = 2, what is x + x?",
+    "explanation": "I added two to itself to get four.",
+    "expectedRoute": "doubling"
+  },
+  {
+    "id": "squaring-explicit",
+    "question": "If x = 2, what is x + x?",
+    "explanation": "I squared it.",
+    "expectedRoute": "squaring"
+  },
+  {
+    "id": "guess-explicit",
+    "question": "If x = 2, what is x + x?",
+    "explanation": "I guessed.",
+    "expectedRoute": "guess"
+  },
+  {
+    "id": "ambiguous-phrasing",
+    "question": "If x = 2, what is x + x?",
+    "explanation": "double or square, I'm not sure",
+    "expectedRoute": "unclear"
+  },
+  {
+    "id": "negated-squaring",
+    "question": "If x = 2, what is x + x?",
+    "explanation": "I doubled it, I didn't square it.",
+    "expectedRoute": "doubling"
+  },
+  {
+    "id": "mixed-evidence",
+    "question": "If x = 2, what is x + x?",
+    "explanation": "I just knew, maybe times.",
+    "expectedRoute": "unclear"
+  }
+]
