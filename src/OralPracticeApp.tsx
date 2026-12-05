@@ -848,7 +848,7 @@ export function OralPracticeApp() {
 
         {stage === 'entry' && (
           <section className="oral-entry-layout" aria-labelledby="entry-heading">
-            <div className="oral-entry-col">
+            <div className="oral-entry-primary">
               <div className="oral-entry-heading-group">
                 <h2 id="entry-heading" className="oral-entry__title">
                   Oral practice
@@ -895,7 +895,11 @@ export function OralPracticeApp() {
                   <ChevronRightIcon className="oral-choice-row__chevron" />
                 </button>
               </div>
+            </div>
 
+            <div className="oral-entry-image">{renderStimulusImage()}</div>
+
+            <div className="oral-entry-footer">
               <a className="oral-math-row" href="/math">
                 <span className="oral-math-row__left">
                   <MathGridIcon />
@@ -906,8 +910,6 @@ export function OralPracticeApp() {
 
               <p className="oral-entry__privacy">{EN_STRINGS.entryPrivacyNote}</p>
             </div>
-
-            <div>{renderStimulusImage()}</div>
           </section>
         )}
 
