@@ -1,5 +1,7 @@
 # Kampung Tuition
 
+**Free AI Tutor for Lower Income Students with Limited Access to Tuition**
+
 [Hackathon app on Cloud Run](https://kampung-tuition-695576423495.asia-southeast1.run.app/) · [On-device school recess practice](https://kampung-tuition-695576423495.asia-southeast1.run.app/practice/?topic=canteen-recess) · [Demo video (1:53)](https://github.com/Kennethlyw1/kampung-tuition/releases/download/justbuildlah-2026/Kampung-Tuition-Redesign-Spoken-Demo.mp4)
 
 Mobile-first, voice-only bilingual secondary-school **oral practice** (**口试练习**) app for a Singapore community tuition centre.

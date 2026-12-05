@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { ExaminerSoundCheck } from './components/ExaminerSoundCheck';
 import { ExaminerStage } from './components/ExaminerStage';
 import { StimulusClipPlayer } from './components/StimulusClipPlayer';
 import { EN_STRINGS, ZH_STRINGS, type OralLanguage } from './data/oralPractice';
@@ -260,6 +261,7 @@ export function OralPracticeApp() {
   const [voiceStatusMsg, setVoiceStatusMsg] = useState('');
   const [ttsStatusMsg, setTtsStatusMsg] = useState('');
   const [tutorPlaybackActive, setTutorPlaybackActive] = useState(false);
+  const [tutorAudio, setTutorAudio] = useState<HTMLAudioElement | null>(null);
   const [turnState, setTurnState] = useState<TurnActivityState>('idle');
 
   const [speechCtrl] = useState(() => new OralSpeechController());
@@ -298,6 +300,7 @@ export function OralPracticeApp() {
 
   const stopTutorPlayback = useCallback(() => {
     speechCtrl.cancelAll();
+    setTutorAudio(null);
     setTutorPlaybackActive(false);
     setTurnState('idle');
   }, [speechCtrl]);
@@ -471,9 +474,13 @@ export function OralPracticeApp() {
         return;
       }
       setTtsStatusMsg('');
+      setTutorAudio(null);
       setTutorPlaybackActive(true);
       setTurnState('idle');
       const playback = speechCtrl.speakLocal(spokenText, targetLang, muted, {
+        onBundledAudio: (audio) => {
+          if (epoch === sessionEpochRef.current) setTutorAudio(audio);
+        },
         onStart: () => {
           if (epoch !== sessionEpochRef.current) return;
           setTurnState('speaking');
@@ -495,6 +502,7 @@ export function OralPracticeApp() {
       ) {
         return;
       }
+      setTutorAudio(null);
       setTutorPlaybackActive(false);
       setTurnState('idle');
       if (res.played && onVoiceAnswer) {
@@ -838,6 +846,7 @@ export function OralPracticeApp() {
         turnState={turnState}
         confirmed={confirmed}
         captionText={spokenText}
+        tutorAudio={tutorAudio}
         learnerTurn={recognitionBusy && !readingPassageTurnActive ? renderActiveTurnPanel() : undefined}
         ttsStatusMsg={ttsStatusMsg}
         muted={muted}
@@ -914,6 +923,13 @@ export function OralPracticeApp() {
       <p id="oral-start-mic-hint" className="oral-status-pill">
         {activeStrings.startVoiceExamHint}
       </p>
+      {lang === 'en' && (
+        <ExaminerSoundCheck
+          lang={lang}
+          src={`/oral-audio/${activeTopic.id}-en.mp3`}
+          disabled={requestingMicPermission}
+        />
+      )}
     </div>
   );
 
@@ -1091,8 +1107,8 @@ export function OralPracticeApp() {
                 </h1>
                 <p className="oral-entry__subtitle">
                   {entryMandarin
-                    ? '为新加坡学生设计的英语和华语口试语音练习。'
-                    : 'A voice-led practice room for Singapore English and Mandarin orals.'}
+                    ? '为补习机会有限的低收入家庭学生提供免费 AI 导师。'
+                    : 'Free AI Tutor for Lower Income Students with Limited Access to Tuition'}
                 </p>
               </div>
               <div className="oral-lang-switch oral-entry__languages" role="group" aria-label={entryMandarin ? '选择语言' : 'Language selection'}>
@@ -1483,6 +1499,7 @@ function FeedbackView({
 }) {
   const strings = lang === 'zh' ? ZH_STRINGS : EN_STRINGS;
   const feedback = generateTopicFeedback(topicId, route, firstAnswer, followUpAnswer, lang);
+  const suggestedFocus = route === 'unclear' || route === 'mixed' ? 'ideas' : 'follow-up';
 
   return (
     <section className="oral-workspace oral-coaching" aria-labelledby="feedback-heading">
@@ -1523,8 +1540,8 @@ function FeedbackView({
           </div>
 
           <div className="oral-actions-row">
-            <a className="oral-btn-secondary oral-coaching-plan" href={`/plan/?lang=${lang}`}>
-              {lang === 'zh' ? '训练计划' : 'Training plan'}
+            <a className="oral-btn-secondary oral-coaching-plan" href={`/plan/?lang=${lang}&suggestedFocus=${suggestedFocus}`}>
+              {lang === 'zh' ? '根据建议制定计划' : 'Use this feedback in my plan'}
             </a>
             <button type="button" className="oral-btn-primary" onClick={onRestart}>
               {strings.feedbackRestartBtn} <ArrowRightIcon />

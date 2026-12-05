@@ -21,14 +21,20 @@ describe('bundled examiner questions', () => {
   ] as const)('plays "%s" without an installed synthesis voice', async (cue, lang, file) => {
     let requestedUrl: string | undefined;
     let endPlayback: (() => void) | undefined;
+    const playStarted = vi.fn();
     class FakePromptAudio extends EventTarget {
+      src: string;
+      currentTime = 0;
+
       constructor(url: string) {
         super();
+        this.src = url;
         requestedUrl = url;
         endPlayback = () => this.dispatchEvent(new Event('ended'));
       }
 
       play() {
+        playStarted();
         this.dispatchEvent(new Event('playing'));
         return Promise.resolve();
       }
@@ -41,15 +47,40 @@ describe('bundled examiner questions', () => {
       const controller = new OralSpeechController();
       const start = vi.fn();
       const end = vi.fn();
+      const bundled = vi.fn();
       const playback = controller.speakLocal(cue, lang, false, {
         onStart: start,
         onEnd: end,
+        onBundledAudio: bundled,
       });
       expect(requestedUrl).toBe(`/oral-audio/${file}`);
+      expect(bundled).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ src: requestedUrl, currentTime: 0 }));
+      expect(bundled).toHaveBeenCalledBefore(playStarted);
+      expect(playStarted).toHaveBeenCalledBefore(start);
       expect(start).toHaveBeenCalledOnce();
       endPlayback?.();
       await expect(playback).resolves.toEqual({ played: true });
       expect(end).toHaveBeenCalledOnce();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('does not start bundled audio if its observer cancels the turn', async () => {
+    const play = vi.fn(() => Promise.resolve());
+    class FakePromptAudio extends EventTarget {
+      play = play;
+      pause() {}
+    }
+
+    vi.stubGlobal('Audio', FakePromptAudio);
+    try {
+      const controller = new OralSpeechController();
+      const question = `${ENGLISH_EXAMINER_INTRO} ${PRACTICE_TOPICS['food-waste'].question.en}`;
+      await expect(controller.speakLocal(question, 'en', false, {
+        onBundledAudio: () => controller.cancelAll(),
+      })).resolves.toEqual({ played: false, reason: 'cancelled' });
+      expect(play).not.toHaveBeenCalled();
     } finally {
       vi.unstubAllGlobals();
     }

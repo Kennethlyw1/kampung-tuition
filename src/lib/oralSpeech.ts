@@ -60,6 +60,13 @@ export interface LocalTtsResult {
   voiceLang?: string;
 }
 
+interface TutorPlaybackCallbacks {
+  onStart?: () => void;
+  onEnd?: () => void;
+  onUnavailable?: (message: string) => void;
+  onBundledAudio?: (audio: HTMLAudioElement) => void;
+}
+
 interface SpeechRecognitionAlternativeLike {
   transcript: string;
 }
@@ -329,7 +336,7 @@ export class OralSpeechController {
 
   private playBundledSpeech(
     url: string,
-    callbacks?: { onStart?: () => void; onEnd?: () => void },
+    callbacks?: TutorPlaybackCallbacks,
   ): Promise<LocalTtsResult | null> {
     const player = new Audio(url);
     return new Promise((resolve) => {
@@ -361,6 +368,12 @@ export class OralSpeechController {
       player.addEventListener('ended', ended, { once: true });
       player.addEventListener('error', failed, { once: true });
       try {
+        callbacks?.onBundledAudio?.(player);
+      } catch {
+        // A playback observer must not prevent the learner from hearing the tutor.
+      }
+      if (settled) return;
+      try {
         player.play().catch(failed);
       } catch {
         failed();
@@ -372,11 +385,7 @@ export class OralSpeechController {
     text: string,
     lang: OralLanguage,
     muted: boolean,
-    callbacks?: {
-      onStart?: () => void;
-      onEnd?: () => void;
-      onUnavailable?: (message: string) => void;
-    },
+    callbacks?: TutorPlaybackCallbacks,
   ): Promise<LocalTtsResult> {
     this.cancelAll();
     if (muted) {

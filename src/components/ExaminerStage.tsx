@@ -1,12 +1,14 @@
 import { useEffect, useRef, type ReactNode } from 'react';
 import type { OralLanguage } from '../data/oralPractice';
 import type { TurnActivityState } from '../lib/oralSpeech';
+import { TutorMouth } from './TutorMouth';
 
 export interface ExaminerStageProps {
   lang: OralLanguage;
   turnState: TurnActivityState;
   confirmed?: boolean;
   captionText: string;
+  tutorAudio: HTMLAudioElement | null;
   learnerTurn?: ReactNode;
   ttsStatusMsg?: string;
   muted: boolean;
@@ -161,6 +163,7 @@ export function ExaminerStage({
   turnState,
   confirmed,
   captionText,
+  tutorAudio,
   learnerTurn,
   ttsStatusMsg,
   muted,
@@ -204,10 +207,7 @@ export function ExaminerStage({
           alt={portraitAlt}
           className="oral-examiner-img"
         />
-        <div className="oral-examiner-gesture" aria-hidden="true">
-          <img src="/images/tutor-examiner.jpg" alt="" className="oral-examiner-img" />
-          <img src="/images/tutor-examiner-speaking.jpg" alt="" className="oral-examiner-mouth" />
-        </div>
+        <TutorMouth audio={badge.tone === 'speaking' ? tutorAudio : null} />
         <div className="oral-examiner-overlay">
           <span className="oral-examiner-role">{roleLabel}</span>
           <span

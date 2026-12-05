@@ -1103,7 +1103,8 @@
   overflow: hidden;
 }
 
-.oral-examiner-img {
+.oral-examiner-img,
+.oral-examiner-lips {
   display: block;
   width: 100%;
   height: 100%;
@@ -1111,54 +1112,15 @@
   object-position: center 22%;
 }
 
-.oral-examiner-gesture {
-  --gesture-mask: radial-gradient(ellipse 41% 92% at 51% 68%, #000 59%, transparent 98%);
+.oral-examiner-lips {
   position: absolute;
   inset: 0;
-  visibility: hidden;
-  -webkit-mask-image: var(--gesture-mask);
-  mask-image: var(--gesture-mask);
-  transform-origin: 51% 90%;
   pointer-events: none;
 }
 
-.oral-examiner-mouth {
-  --mouth-mask: radial-gradient(ellipse 10.5% 13% at 51.2% 52%, #000 60%, transparent 98%);
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  object-position: center 22%;
-  -webkit-mask-image: var(--mouth-mask);
-  mask-image: var(--mouth-mask);
-  opacity: 0;
-  pointer-events: none;
-}
-
-@keyframes oral-examiner-gesture {
-  0%, 100% { transform: translate(0, 0) rotate(0deg) scale(1); }
-  13% { transform: translate(0.35%, -0.9%) rotate(0.7deg) scale(1.04); }
-  29% { transform: translate(-0.4%, 1.4%) rotate(-1.35deg) scale(1.04); }
-  47% { transform: translate(-1%, -0.4%) rotate(-0.7deg) scale(1.025); }
-  65% { transform: translate(0.65%, 0.6%) rotate(1.15deg) scale(1.035); }
-  83% { transform: translate(0.3%, -0.5%) rotate(0.45deg) scale(1.02); }
-}
-
-@keyframes oral-examiner-speak {
-  0%, 21%, 43%, 70%, 100% { opacity: 0; }
-  8%, 33%, 53%, 61%, 84% { opacity: 1; }
-  14%, 57%, 92% { opacity: 0.4; }
-}
-
-@media (prefers-reduced-motion: no-preference) {
-  .oral-examiner-card--speaking .oral-examiner-gesture {
-    visibility: visible;
-    animation: oral-examiner-gesture 4.8s ease-in-out infinite;
-  }
-
-  .oral-examiner-card--speaking .oral-examiner-mouth {
-    animation: oral-examiner-speak 1.68s linear infinite;
+@media (prefers-reduced-motion: reduce) {
+  .oral-examiner-lips {
+    display: none;
   }
 }
 

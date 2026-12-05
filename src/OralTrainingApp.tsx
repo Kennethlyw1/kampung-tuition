@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { PRACTICE_TOPICS } from './data/practiceTopics';
 import { buildTrainingWeek, defaultTrainingSettings, getTrainingDate } from './lib/oralTraining';
 import './oralTraining.css';
@@ -10,6 +10,7 @@ type Activity = Week['sessions'][number]['activity'];
 
 type SavedPlan = { settings: Settings; completed: string[] };
 type SavedPlans = Record<Language, SavedPlan>;
+type SuggestedFocus = 'ideas' | 'follow-up';
 
 const STORAGE_KEY = 'kampung-oral-training-v1';
 const FOCUSES = ['balanced', 'ideas', 'delivery', 'follow-up'] as const satisfies readonly Settings['focus'][];
@@ -24,6 +25,9 @@ const COPY = {
     examHint: 'Enter the oral date your school gives you.',
     focus: 'Practice focus',
     focusNames: ['Balanced', 'Develop ideas', 'Speak clearly', 'Answer follow-ups'],
+    coachingSuggestion: 'Suggested by your tutor',
+    useSuggestion: 'Use this focus',
+    focusApplied: (focus: string) => `Your practice focus is “${focus}”.`,
     reset: 'Reset settings',
     saved: 'Settings and completion are saved on this device.',
     storageError: 'This browser could not save your plan. Your changes will last until you leave this page.',
@@ -55,6 +59,9 @@ const COPY = {
     examHint: '请输入学校通知你的口试日期。',
     focus: '练习重点',
     focusNames: ['均衡练习', '组织观点', '清楚表达', '回答追问'],
+    coachingSuggestion: '导师建议',
+    useSuggestion: '采用这个练习重点',
+    focusApplied: (focus: string) => `练习重点已设为「${focus}」。`,
     reset: '恢复默认设置',
     saved: '计划设置和完成进度保存在本设备上。',
     storageError: '浏览器无法保存计划。离开此页面后，本次更改将丢失。',
@@ -132,6 +139,18 @@ function loadPlans(): SavedPlans {
   }
 }
 
+function readPlanLink(): { language: Language; suggestedFocus: SuggestedFocus | null } {
+  const params = new URLSearchParams(typeof window === 'undefined' ? '' : window.location.search);
+  const languages = params.getAll('lang');
+  const focuses = params.getAll('suggestedFocus');
+  const [linkLanguage] = languages;
+  const [linkFocus] = focuses;
+  const validLanguage = languages.length === 1 && (linkLanguage === 'en' || linkLanguage === 'zh');
+  const suggestedFocus = validLanguage && focuses.length === 1 && (linkFocus === 'ideas' || linkFocus === 'follow-up')
+    ? linkFocus : null;
+  return { language: validLanguage ? linkLanguage : 'en', suggestedFocus };
+}
+
 function localDate(date: string, offset = 0): Date {
   const [year, month, day] = date.split('-').map(Number);
   const result = new Date(0);
@@ -149,16 +168,17 @@ function countdownLabel(language: Language, examInDays: number | null): string {
 }
 
 export default function OralTrainingApp() {
-  const [language, setLanguage] = useState<Language>(() =>
-    typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('lang') === 'zh'
-      ? 'zh' : 'en',
-  );
+  const [planLink] = useState(readPlanLink);
+  const [language, setLanguage] = useState(planLink.language);
   const [plans, setPlans] = useState(loadPlans);
   const [weekOffset, setWeekOffset] = useState(0);
   const [storageError, setStorageError] = useState(false);
+  const focusSelect = useRef<HTMLSelectElement>(null);
 
   const { settings, completed } = plans[language];
   const copy = COPY[language];
+  const suggestedFocus = language === planLink.language ? planLink.suggestedFocus : null;
+  const suggestedFocusName = suggestedFocus ? copy.focusNames[FOCUSES.indexOf(suggestedFocus)] : '';
   const locale = language === 'zh' ? 'zh-SG' : 'en-SG';
   const today = getTrainingDate();
   const week = buildTrainingWeek(settings, today, weekOffset);
@@ -235,13 +255,30 @@ export default function OralTrainingApp() {
               </div>
               <div className="training-field">
                 <label htmlFor="training-focus">{copy.focus}</label>
-                <select id="training-focus" value={settings.focus ?? 'balanced'}
+                <select id="training-focus" ref={focusSelect} value={settings.focus ?? 'balanced'}
                   onChange={(event) => {
                     const focus = FOCUSES.find((option) => option === event.currentTarget.value);
                     if (focus) updateSettings({ focus });
                   }}>
                   {FOCUSES.map((focus, index) => <option key={focus} value={focus}>{copy.focusNames[index]}</option>)}
                 </select>
+                {suggestedFocus && (
+                  <div className="training-coaching">
+                    <p role="status">
+                      {settings.focus === suggestedFocus ? copy.focusApplied(suggestedFocusName) : (
+                        <>{copy.coachingSuggestion}{' '}<strong>{suggestedFocusName}</strong></>
+                      )}
+                    </p>
+                    {settings.focus !== suggestedFocus && (
+                      <button type="button" className="training-secondary" onClick={() => {
+                        updateSettings({ focus: suggestedFocus });
+                        focusSelect.current?.focus();
+                      }}>
+                        {copy.useSuggestion}
+                      </button>
+                    )}
+                  </div>
+                )}
               </div>
             </div>
             {customSettings && <button type="button" className="training-secondary"
