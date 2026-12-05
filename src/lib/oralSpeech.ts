@@ -213,64 +213,58 @@ export async function probeLocalRecognition(
     };
   }
 
-  const candidates = LOCALE_PRIORITY[lang];
-
-  try {
-    let firstDownloadableLocale: string | null = null;
-    for (const locale of candidates) {
-      const availability = await Ctor.available({
+  let firstDownloadableLocale: string | null = null;
+  let checkFailed = false;
+  for (const locale of LOCALE_PRIORITY[lang]) {
+    let availability: string;
+    try {
+      availability = await Ctor.available({
         langs: [locale],
         processLocally: true,
       });
-      if (availability === 'available') {
-        return {
-          status: 'ready',
-          matchedLocale: locale,
-          downloadableLocale: null,
-          canInstall: false,
-          message:
-            lang === 'zh'
-              ? `已就绪（本地语音包：${locale}）。点击麦克风即可开始说话。`
-              : `On-device voice is ready (${locale}). Tap to speak.`,
-        };
-      }
-      if (
-        !firstDownloadableLocale &&
-        (availability === 'downloadable' || availability === 'downloading')
-      ) {
-        firstDownloadableLocale = locale;
-      }
+    } catch {
+      checkFailed = true;
+      continue;
     }
-
-    if (firstDownloadableLocale) {
-      const canInstall = typeof Ctor.install === 'function';
+    if (availability === 'available') {
       return {
-        status: 'download-needed',
-        matchedLocale: null,
-        downloadableLocale: firstDownloadableLocale,
-        canInstall,
+        status: 'ready',
+        matchedLocale: locale,
+        downloadableLocale: null,
+        canInstall: false,
         message:
           lang === 'zh'
-            ? canInstall
-              ? `可安装本地语音包（${firstDownloadableLocale}）以启用离线语音识别。`
-              : `需要安装本地语音包（${firstDownloadableLocale}）才能使用离线识别，请安装后重试。`
-            : canInstall
-              ? `An on-device speech pack (${firstDownloadableLocale}) is available to install for local recognition.`
-              : `An on-device speech pack (${firstDownloadableLocale}) is needed for local recognition. Install it and try again.`,
+            ? `已就绪（本地语音包：${locale}）。点击麦克风即可开始说话。`
+            : `On-device voice is ready (${locale}). Tap to speak.`,
       };
     }
+    if (
+      !firstDownloadableLocale &&
+      (availability === 'downloadable' || availability === 'downloading')
+    ) {
+      firstDownloadableLocale = locale;
+    }
+  }
 
+  if (firstDownloadableLocale) {
+    const canInstall = typeof Ctor.install === 'function';
     return {
-      status: 'unavailable',
+      status: 'download-needed',
       matchedLocale: null,
-      downloadableLocale: null,
-      canInstall: false,
+      downloadableLocale: firstDownloadableLocale,
+      canInstall,
       message:
         lang === 'zh'
-          ? '未检测到可用的本地语音包，请安装本地语音包后重试。'
-          : 'No on-device speech pack is available for this language. Install a local pack and try again.',
+          ? canInstall
+            ? `可安装本地语音包（${firstDownloadableLocale}）以启用离线语音识别。`
+            : '请在电脑上的 Chrome 中打开此页面。如显示「安装本地语音包」按钮，请点击安装。'
+          : canInstall
+            ? `An on-device speech pack (${firstDownloadableLocale}) is available to install for local recognition.`
+            : 'Open this page in desktop Chrome and select Install local voice pack if offered.',
     };
-  } catch {
+  }
+
+  if (checkFailed) {
     return {
       status: 'unavailable',
       matchedLocale: null,
@@ -282,6 +276,17 @@ export async function probeLocalRecognition(
           : 'Could not verify on-device voice support. Please try again.',
     };
   }
+
+  return {
+    status: 'unavailable',
+    matchedLocale: null,
+    downloadableLocale: null,
+    canInstall: false,
+    message:
+      lang === 'zh'
+        ? '当前浏览器未提供此语言的本地语音包。请在电脑上的 Chrome 中打开此页面。如显示「安装本地语音包」按钮，请点击安装。'
+        : 'This browser doesn’t offer a local voice pack for this language. Open this page in desktop Chrome and select Install local voice pack if offered.',
+  };
 }
 
 /**

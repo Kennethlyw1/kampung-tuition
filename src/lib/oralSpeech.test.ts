@@ -191,6 +191,64 @@ describe('selectLocalTtsVoice', () => {
   });
 });
 
+describe('local speech pack availability', () => {
+  it('checks another same-language locale after a probe rejects', async () => {
+    const available = vi.fn()
+      .mockRejectedValueOnce(new Error('Locale check failed'))
+      .mockResolvedValueOnce('available');
+    vi.stubGlobal('window', {
+      SpeechRecognition: class {
+        processLocally = false;
+        static available = available;
+      },
+    });
+
+    try {
+      await expect(probeLocalRecognition('en')).resolves.toMatchObject({
+        status: 'ready',
+        matchedLocale: 'en-US',
+      });
+      expect(available.mock.calls).toEqual([
+        [{ langs: ['en-SG'], processLocally: true }],
+        [{ langs: ['en-US'], processLocally: true }],
+      ]);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it.each([
+    ['en', 'unavailable', /desktop Chrome/],
+    ['zh', 'unavailable', /电脑上的 Chrome/],
+    ['en', 'error', /Could not verify on-device voice support/],
+  ] as const)('explains %s local voice setup when checks return %s', async (lang, result, message) => {
+    const available = vi.fn(async () => {
+      if (result === 'error') throw new Error('Locale check failed');
+      return result;
+    });
+    vi.stubGlobal('window', {
+      SpeechRecognition: class {
+        processLocally = false;
+        static available = available;
+      },
+    });
+
+    try {
+      const support = await probeLocalRecognition(lang);
+      expect(support).toMatchObject({
+        status: 'unavailable',
+        matchedLocale: null,
+        downloadableLocale: null,
+        canInstall: false,
+      });
+      expect(support.message).toMatch(message);
+      expect(available).toHaveBeenCalledTimes(3);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+});
+
 describe('processLocally fail-closed enforcement', () => {
   it('fails closed when available() returns available but processLocally is read-only false, and never calls start()', async () => {
     const startSpy = vi.fn();
