@@ -2,7 +2,9 @@
 .git/
 node_modules/
 dist/
-eval/
+eval/*
+!eval/live-preview/
+eval/live-preview/*.test.mjs
 .env
 .env.*
 !.env.example

@@ -10,7 +10,8 @@
     "preview": "vite preview",
     "test": "vitest run",
     "eval": "node eval/evaluate.mjs",
-    "eval:oral": "node eval/oral-evaluate.mjs"
+    "eval:oral": "node eval/oral-evaluate.mjs",
+    "demo:live": "node eval/live-preview/server.mjs"
   },
   "dependencies": {
     "react": "^19.3.1",

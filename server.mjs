@@ -3,10 +3,20 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { pipeline } from 'node:stream';
 import { fileURLToPath } from 'node:url';
+import { createPreviewHandler } from './eval/live-preview/server.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DIST_DIR = path.join(__dirname, 'dist');
 const PORT = Number(process.env.PORT || 8080);
+
+let handleJudges;
+if (process.env.KAMPUNG_LIVE_HOSTED === '1') {
+  try {
+    handleJudges = createPreviewHandler({ hosted: true, live: true, basePath: '/judges', assetRoot: DIST_DIR });
+  } catch {
+    console.error('Gemini Live judges mode is unavailable. Check the hosted preview configuration.');
+  }
+}
 
 const MIME_TYPES = {
   '.html': 'text/html; charset=utf-8',
@@ -42,6 +52,29 @@ function parseByteRange(header, size) {
 
 const server = http.createServer((req, res) => {
   const urlPath = (req.url || '/').split('?')[0];
+  if (handleJudges && (req.method === 'GET' || req.method === 'HEAD')) {
+    const bareHomepage = urlPath === '/' && !new URLSearchParams(req.url?.split('?')[1]).has('topic');
+    if (urlPath === '/judges' || bareHomepage) {
+      res.writeHead(302, { Location: '/judges/', 'Cache-Control': 'no-store' });
+      res.end();
+      return;
+    }
+  }
+  if (urlPath === '/judges' || urlPath.startsWith('/judges/')) {
+    if (handleJudges) {
+      void handleJudges(req, res);
+      return;
+    }
+    if (urlPath === '/judges' || urlPath === '/judges/') {
+      res.writeHead(503, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
+      res.end(req.method === 'HEAD' ? undefined :
+        '<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Kampung Tuition | Judges preview</title><main><h1>Gemini 4 Live judge demo</h1><p>The model connection is awaiting project configuration.</p><p><a href="/practice/">Open on-device oral practice</a></p></main></html>');
+    } else {
+      res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
+      res.end(req.method === 'HEAD' ? undefined : 'Not found');
+    }
+    return;
+  }
   const safePath = path.normalize(urlPath).replace(/^(\.\.[/\\])+/, '');
   let filePath = path.join(DIST_DIR, safePath === '/' ? 'index.html' : safePath);
   let file = fs.statSync(filePath, { throwIfNoEntry: false });

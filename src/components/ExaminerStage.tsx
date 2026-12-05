@@ -1,3 +1,4 @@
+import { useEffect, useRef } from 'react';
 import type { OralLanguage } from '../data/oralPractice';
 import type { TurnActivityState } from '../lib/oralSpeech';
 
@@ -109,12 +110,19 @@ function SpeakerIcon({ muted }: { muted: boolean }) {
 function getStatusBadge(
   lang: OralLanguage,
   turnState: TurnActivityState,
+  playbackActive: boolean,
   confirmed?: boolean,
-): { label: string; tone: 'speaking' | 'listening' | 'processing' | 'review' | 'idle' } {
-  if (turnState === 'speaking') {
+): { label: string; tone: 'starting' | 'speaking' | 'listening' | 'processing' | 'review' | 'idle' } {
+  if (turnState === 'speaking' && playbackActive) {
     return {
       label: lang === 'zh' ? '正在朗读提示' : 'Speaking',
       tone: 'speaking',
+    };
+  }
+  if (playbackActive) {
+    return {
+      label: lang === 'zh' ? '正在加载语音' : 'Starting audio',
+      tone: 'starting',
     };
   }
   if (turnState === 'listening') {
@@ -168,15 +176,23 @@ export function ExaminerStage({
   muteAriaLabel,
   unmuteAriaLabel,
 }: ExaminerStageProps) {
-  const badge = getStatusBadge(lang, turnState, confirmed);
+  const examinerRef = useRef<HTMLElement>(null);
+  useEffect(() => {
+    if (playbackActive && window.matchMedia('(max-width: 839px)').matches) {
+      examinerRef.current?.scrollIntoView({ block: 'start', behavior: 'instant' });
+    }
+  }, [playbackActive]);
+
+  const badge = getStatusBadge(lang, turnState, playbackActive, confirmed);
   const roleLabel = lang === 'zh' ? 'AI 口试练习导师' : 'AI practice tutor';
   const portraitAlt =
-    lang === 'zh' ? 'AI 口试练习导师的动态肖像' : 'Animated portrait of the AI practice tutor';
+    lang === 'zh' ? 'AI 口试练习导师的肖像' : 'Portrait of the AI practice tutor';
   const audioControlsLabel = lang === 'zh' ? '导师语音控制' : 'Tutor audio controls';
   const playbackDisabled = muted || turnState === 'listening' || turnState === 'processing';
 
   return (
     <section
+      ref={examinerRef}
       className={`oral-examiner-card oral-examiner-card--${badge.tone}`}
       aria-label={roleLabel}
     >
@@ -184,19 +200,17 @@ export function ExaminerStage({
         <img
           src="/images/tutor-examiner.jpg"
           alt={portraitAlt}
-          className={`oral-examiner-img oral-examiner-img--${badge.tone}`}
+          className="oral-examiner-img"
         />
-        <img
-          aria-hidden="true"
-          alt=""
-          src="/images/tutor-examiner-speaking.jpg"
-          className="oral-examiner-mouth"
-        />
+        <div className="oral-examiner-gesture" aria-hidden="true">
+          <img src="/images/tutor-examiner.jpg" alt="" className="oral-examiner-img" />
+          <img src="/images/tutor-examiner-speaking.jpg" alt="" className="oral-examiner-mouth" />
+        </div>
         <div className="oral-examiner-overlay">
           <span className="oral-examiner-role">{roleLabel}</span>
           <span
             className={`oral-examiner-badge oral-examiner-badge--${badge.tone}`}
-            aria-live="polite"
+            role="status"
           >
             <span className="oral-examiner-dot" aria-hidden="true" />
             {badge.label}

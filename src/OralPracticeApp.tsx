@@ -11,6 +11,7 @@ import {
   type PracticeTopicId,
   type TopicFollowUp,
 } from './data/practiceTopics';
+import { isSpokenRepeatRequest } from './lib/oralRepeat';
 import {
   ENGLISH_EXAMINER_INTRO,
   MANDARIN_READING_INTRO,
@@ -147,10 +148,47 @@ function getInitialTopicState(): { id: PracticeTopicId; pinned: boolean } {
   return { id: drawPracticeTopic(null), pinned: false };
 }
 
+function stopMediaStreamTracks(stream: MediaStream | null | undefined): void {
+  if (!stream || typeof stream.getTracks !== 'function') return;
+  for (const track of stream.getTracks()) {
+    try {
+      track.stop();
+    } catch {
+      // Ignore track cleanup errors
+    }
+  }
+}
+
+function classifyMicPermissionError(
+  err: unknown,
+): 'denied' | 'not-found' | 'in-use' | 'unavailable' {
+  const name =
+    err && typeof err === 'object' && 'name' in err
+      ? String((err as { name?: unknown }).name)
+      : '';
+  if (
+    name === 'NotAllowedError' ||
+    name === 'PermissionDeniedError' ||
+    name === 'SecurityError'
+  ) {
+    return 'denied';
+  }
+  if (name === 'NotFoundError' || name === 'DevicesNotFoundError') {
+    return 'not-found';
+  }
+  if (name === 'NotReadableError' || name === 'TrackStartError') {
+    return 'in-use';
+  }
+  return 'unavailable';
+}
+
 export function OralPracticeApp() {
   const [initialTopic] = useState(getInitialTopicState);
   const [topicId, setTopicId] = useState<PracticeTopicId>(initialTopic.id);
   const [isTopicPinned, setIsTopicPinned] = useState<boolean>(initialTopic.pinned);
+  const [keyboardMode] = useState(() =>
+    typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('mode') === 'keyboard',
+  );
 
   const [lang, setLang] = useState<OralLanguage | null>(null);
   const [stage, setStage] = useState<OralStage>('entry');
@@ -162,7 +200,6 @@ export function OralPracticeApp() {
 
   // Mandarin reading aloud
   const [readingDraft, setReadingDraft] = useState('');
-  const [readingMode, setReadingMode] = useState<'idle' | 'voice' | 'done'>('idle');
 
   // Conversation / Spoken Interaction state (transient, on-device only)
   const [firstAnswer, setFirstAnswer] = useState('');
@@ -174,12 +211,13 @@ export function OralPracticeApp() {
   const [followUpDraft, setFollowUpDraft] = useState('');
 
   // UI input mode & validation
-  const [showTypeBox, setShowTypeBox] = useState(false);
   const [inputError, setInputError] = useState('');
 
   // Voice & Audio state
   const [muted, setMuted] = useState(false);
-  const [autoListen, setAutoListen] = useState(false);
+  const [voiceExamStarted, setVoiceExamStarted] = useState(false);
+  const [requestingMicPermission, setRequestingMicPermission] = useState(false);
+  const [micPermissionError, setMicPermissionError] = useState('');
   const [voiceCap, setVoiceCap] = useState<OralVoiceCapability>('checking');
   const [matchedLocale, setMatchedLocale] = useState<string | null>(null);
   const [downloadableLocale, setDownloadableLocale] = useState<string | null>(null);
@@ -192,14 +230,28 @@ export function OralPracticeApp() {
 
   const [speechCtrl] = useState(() => new OralSpeechController());
   const sessionEpochRef = useRef(0);
+  const voiceCheckEpochRef = useRef(0);
   const activeLanguageRef = useRef<OralLanguage | null>(null);
+  const activeTopicRef = useRef<PracticeTopicId>(initialTopic.id);
   const installInterruptedByHideRef = useRef(false);
   const installingPackRef = useRef(false);
-  installingPackRef.current = installingPack;
+  const requestingMicPermissionRef = useRef(false);
+  const mutedRef = useRef(false);
+  const playTutorPromptRef = useRef<
+    ((spokenText: string, targetLang: OralLanguage, onVoiceAnswer?: (text: string) => void) => Promise<void>) | null
+  >(null);
 
   const activeStrings = lang === 'zh' ? ZH_STRINGS : EN_STRINGS;
   const activeTopic = PRACTICE_TOPICS[topicId];
   const displayLang: OralLanguage = lang ?? 'en';
+  const englishOpeningPrompt = `${ENGLISH_EXAMINER_INTRO} ${activeTopic.question.en}`;
+  const followUpPrompt = classification
+    ? `${classification.acknowledgement} ${classification.followUpQuestion}`
+    : '';
+  const feedback = stage === 'feedback' && lang && classification
+    ? generateTopicFeedback(topicId, classification.route, firstAnswer, followUpAnswer, lang)
+    : null;
+  const recognitionBusy = turnState === 'listening' || turnState === 'processing';
 
   const stopTutorPlayback = useCallback(() => {
     speechCtrl.cancelAll();
@@ -207,29 +259,40 @@ export function OralPracticeApp() {
     setTurnState('idle');
   }, [speechCtrl]);
 
+  const setMicRequesting = useCallback((requesting: boolean) => {
+    requestingMicPermissionRef.current = requesting;
+    setRequestingMicPermission(requesting);
+  }, []);
+
   const cancelActiveTurn = useCallback(() => {
     sessionEpochRef.current += 1;
+    setMicRequesting(false);
     stopTutorPlayback();
-  }, [stopTutorPlayback]);
+  }, [setMicRequesting, stopTutorPlayback]);
+
+  const setPackInstalling = useCallback((installing: boolean) => {
+    installingPackRef.current = installing;
+    setInstallingPack(installing);
+  }, []);
 
   const runVoiceProbe = useCallback((targetLang: OralLanguage) => {
-    const epoch = sessionEpochRef.current;
+    const epoch = ++voiceCheckEpochRef.current;
     setVoiceCap('checking');
+    setMatchedLocale(null);
     setDownloadableLocale(null);
     setCanInstallPack(false);
-    setInstallingPack(false);
+    setPackInstalling(false);
+    setMicPermissionError('');
+    setVoiceStatusMsg('');
     probeLocalRecognition(targetLang).then((res) => {
-      if (epoch !== sessionEpochRef.current) return;
+      if (epoch !== voiceCheckEpochRef.current) return;
       setVoiceCap(res.status);
       setMatchedLocale(res.matchedLocale);
       setDownloadableLocale(res.downloadableLocale ?? null);
       setCanInstallPack(Boolean(res.canInstall));
-      setVoiceStatusMsg(res.message);
-      if (res.status !== 'ready') {
-        setAutoListen(false);
-      }
+      setVoiceStatusMsg(res.status === 'ready' ? '' : res.message);
     });
-  }, []);
+  }, [setPackInstalling]);
 
   // Cancel all speech/audio (including processing) on unmount, route change, or tab hide;
   // clear stuck install UI and reprobe on return if install was interrupted by a hidden tab.
@@ -237,8 +300,9 @@ export function OralPracticeApp() {
     const onVisChange = () => {
       if (document.hidden) {
         if (installingPackRef.current) {
+          voiceCheckEpochRef.current += 1;
           installInterruptedByHideRef.current = true;
-          setInstallingPack(false);
+          setPackInstalling(false);
         }
         cancelActiveTurn();
       } else if (installInterruptedByHideRef.current && activeLanguageRef.current) {
@@ -255,15 +319,11 @@ export function OralPracticeApp() {
       document.removeEventListener('visibilitychange', onVisChange);
       window.removeEventListener('popstate', onRouteChange);
       sessionEpochRef.current += 1;
+      voiceCheckEpochRef.current += 1;
+      requestingMicPermissionRef.current = false;
       speechCtrl.cancelAll();
     };
-  }, [cancelActiveTurn, runVoiceProbe, speechCtrl]);
-
-  // Probe local speech recognition when language changes (never opens mic!)
-  useEffect(() => {
-    if (!lang) return;
-    runVoiceProbe(lang);
-  }, [lang, runVoiceProbe]);
+  }, [cancelActiveTurn, runVoiceProbe, setPackInstalling, speechCtrl]);
 
   // English preparation countdown
   useEffect(() => {
@@ -276,49 +336,79 @@ export function OralPracticeApp() {
   }, [stage, prepDurationSec]);
 
   const startMicForCurrentTurn = useCallback(
-    (onTranscriptUpdate: (text: string) => void) => {
-      if (turnState === 'processing') return;
-      if (!lang || !matchedLocale) {
-        setShowTypeBox(true);
-        return;
-      }
+    (promptText: string, onVoiceAnswer: (text: string) => void) => {
+      if (keyboardMode || voiceCap !== 'ready' || !lang || !matchedLocale) return;
       const epoch = sessionEpochRef.current;
+      const listenLang = lang;
+      const listenTopic = activeTopicRef.current;
+      let hasFinalTranscript = false;
       setInputError('');
-      setShowTypeBox(true);
+      setVoiceStatusMsg('');
       speechCtrl.startListening({
-        lang,
+        lang: listenLang,
         locale: matchedLocale,
-        onTranscript: (text) => {
+        onTranscript: (text, isFinal) => {
           if (epoch !== sessionEpochRef.current) return;
-          onTranscriptUpdate(text);
+          if (isFinal && text.trim()) hasFinalTranscript = true;
+        },
+        onComplete: (text: string) => {
+          if (
+            epoch !== sessionEpochRef.current ||
+            activeLanguageRef.current !== listenLang ||
+            activeTopicRef.current !== listenTopic ||
+            document.hidden ||
+            !text.trim()
+          ) {
+            return;
+          }
+          if (isSpokenRepeatRequest(text, listenLang)) {
+            if (mutedRef.current || !promptText.trim()) {
+              setTurnState('idle');
+              return;
+            }
+            void playTutorPromptRef.current?.(promptText, listenLang, onVoiceAnswer);
+            return;
+          }
+          onVoiceAnswer(text);
         },
         onStateChange: (nextState) => {
           if (epoch !== sessionEpochRef.current) return;
+          if (nextState === 'review' && !hasFinalTranscript) {
+            setVoiceStatusMsg(activeStrings.voiceCaptureFailed);
+            setTurnState('idle');
+            return;
+          }
           setTurnState(nextState);
         },
-        onError: (kind, message) => {
+        onError: (kind) => {
           if (epoch !== sessionEpochRef.current) return;
           setTurnState('idle');
-          setVoiceStatusMsg(message);
           if (kind === 'denied') {
             setVoiceCap('denied');
-            setAutoListen(false);
+          } else {
+            setVoiceStatusMsg(
+              kind === 'no-speech' ? activeStrings.voiceNoSpeech : activeStrings.voiceCaptureFailed,
+            );
           }
-          setShowTypeBox(true);
         },
       });
     },
-    [lang, matchedLocale, speechCtrl, turnState],
+    [activeStrings, keyboardMode, lang, matchedLocale, speechCtrl, voiceCap],
   );
 
   const playTutorPrompt = useCallback(
     async (
       spokenText: string,
       targetLang: OralLanguage,
-      options?: { allowAutoListen?: boolean; onTranscriptUpdate?: (t: string) => void },
+      onVoiceAnswer?: (text: string) => void,
     ) => {
       const epoch = sessionEpochRef.current;
-      if (muted) return;
+      const startLang = targetLang;
+      const startTopic = activeTopicRef.current;
+      if (muted) {
+        setTurnState('idle');
+        return;
+      }
       setTtsStatusMsg('');
       setTutorPlaybackActive(true);
       setTurnState('idle');
@@ -335,31 +425,42 @@ export function OralPracticeApp() {
       const playbackToken = speechCtrl.getCurrentToken();
       const res = await playback;
 
-      if (epoch !== sessionEpochRef.current || playbackToken !== speechCtrl.getCurrentToken()) {
+      if (
+        epoch !== sessionEpochRef.current ||
+        playbackToken !== speechCtrl.getCurrentToken() ||
+        activeLanguageRef.current !== startLang ||
+        activeTopicRef.current !== startTopic ||
+        document.hidden
+      ) {
         return;
       }
       setTutorPlaybackActive(false);
       setTurnState('idle');
-      if (
-        res.played &&
-        options?.allowAutoListen &&
-        autoListen &&
-        voiceCap === 'ready' &&
-        options.onTranscriptUpdate
-      ) {
-        startMicForCurrentTurn(options.onTranscriptUpdate);
+      if (res.played && onVoiceAnswer) {
+        startMicForCurrentTurn(spokenText, onVoiceAnswer);
       }
     },
-    [autoListen, muted, speechCtrl, startMicForCurrentTurn, voiceCap],
+    [muted, speechCtrl, startMicForCurrentTurn],
   );
+
+  useEffect(() => {
+    playTutorPromptRef.current = playTutorPrompt;
+  }, [playTutorPrompt]);
+
+  useEffect(() => {
+    mutedRef.current = muted;
+  }, [muted]);
 
   const startFreshSession = useCallback(
     (targetLang: OralLanguage, nextTopicId?: PracticeTopicId) => {
       cancelActiveTurn();
       setPendingSwitchLang(null);
-      setInstallingPack(false);
-      installInterruptedByHideRef.current = false;
+      if (activeLanguageRef.current !== targetLang) {
+        installInterruptedByHideRef.current = false;
+        if (!keyboardMode) runVoiceProbe(targetLang);
+      }
       if (nextTopicId) {
+        activeTopicRef.current = nextTopicId;
         setTopicId(nextTopicId);
       }
       activeLanguageRef.current = targetLang;
@@ -368,23 +469,18 @@ export function OralPracticeApp() {
       setPrepDurationSec(0);
       setPrepRemainingSec(0);
       setReadingDraft('');
-      setReadingMode('idle');
       setFirstAnswer('');
       setFirstDraft('');
       setEditingFirstFromLaterStage(false);
       setClassification(null);
       setFollowUpAnswer('');
       setFollowUpDraft('');
-      setShowTypeBox(false);
       setInputError('');
+      setMicPermissionError('');
       setTtsStatusMsg('');
-      setAutoListen(false);
-
-      if (targetLang === 'zh') {
-        void playTutorPrompt(MANDARIN_READING_INTRO, 'zh');
-      }
+      setVoiceExamStarted(false);
     },
-    [cancelActiveTurn, playTutorPrompt],
+    [cancelActiveTurn, keyboardMode, runVoiceProbe],
   );
 
   const handleTryAnotherTopic = () => {
@@ -399,6 +495,7 @@ export function OralPracticeApp() {
       startFreshSession(lang, nextId);
     } else {
       cancelActiveTurn();
+      activeTopicRef.current = nextId;
       setTopicId(nextId);
     }
   };
@@ -428,37 +525,36 @@ export function OralPracticeApp() {
     }
   };
 
-  const handleStopListening = () => speechCtrl.stopListening();
-
   const handleInstallPack = async () => {
     if (!lang || !downloadableLocale || installingPack) return;
     const targetLang = lang;
     const targetLocale = downloadableLocale;
-    const epoch = sessionEpochRef.current;
+    const epoch = voiceCheckEpochRef.current;
 
-    setInstallingPack(true);
+    setPackInstalling(true);
     setVoiceStatusMsg(activeStrings.installingPackStatus);
 
     const installed = await installLocalPack(targetLocale);
-    if (epoch !== sessionEpochRef.current) return;
+    if (epoch !== voiceCheckEpochRef.current) return;
 
     const probed = await probeLocalRecognition(targetLang);
-    if (epoch !== sessionEpochRef.current) return;
+    if (epoch !== voiceCheckEpochRef.current) return;
 
-    setInstallingPack(false);
+    setPackInstalling(false);
     setVoiceCap(probed.status);
     setMatchedLocale(probed.matchedLocale);
     setDownloadableLocale(probed.downloadableLocale ?? null);
     setCanInstallPack(Boolean(probed.canInstall));
-    setVoiceStatusMsg(
-      !installed && probed.status !== 'ready'
-        ? activeStrings.installPackFailed
-        : probed.message,
-    );
+    if (probed.status === 'ready') {
+      setVoiceStatusMsg('');
+    } else {
+      setVoiceStatusMsg(installed ? probed.message : activeStrings.installPackFailed);
+    }
   };
 
   const handleToggleMute = () => {
     const nextMuted = !muted;
+    mutedRef.current = nextMuted;
     setMuted(nextMuted);
     if (nextMuted && tutorPlaybackActive) {
       stopTutorPlayback();
@@ -482,16 +578,12 @@ export function OralPracticeApp() {
     setClassification(outcome);
     setFollowUpAnswer('');
     setFollowUpDraft('');
-    setShowTypeBox(voiceCap !== 'ready');
 
     const nextStage = lang === 'en' ? 'en_interaction' : 'zh_conv_2';
     setStage(nextStage);
 
     const spoken = `${outcome.acknowledgement} ${outcome.followUpQuestion}`;
-    void playTutorPrompt(spoken, lang, {
-      allowAutoListen: true,
-      onTranscriptUpdate: setFollowUpDraft,
-    });
+    void playTutorPrompt(spoken, lang, submitFollowUpAnswer);
   };
 
   const submitFollowUpAnswer = (rawText: string) => {
@@ -508,11 +600,113 @@ export function OralPracticeApp() {
     setStage('feedback');
   };
 
+  const finishMandarinReading = (text: string) => {
+    cancelActiveTurn();
+    setReadingDraft(text);
+    setStage('zh_conv_1');
+    void playTutorPrompt(activeTopic.question.zh, 'zh', submitFirstAnswer);
+  };
+
+  const startEnglishExam = () => {
+    setVoiceExamStarted(true);
+    setStage('en_planned');
+    void playTutorPrompt(englishOpeningPrompt, 'en', submitFirstAnswer);
+  };
+
+  const startMandarinExam = () => {
+    setVoiceExamStarted(true);
+    void playTutorPrompt(MANDARIN_READING_INTRO, 'zh', finishMandarinReading);
+  };
+
+  const beginVoiceExamWithMicPermission = async (onReady: () => void) => {
+    if (
+      keyboardMode ||
+      voiceCap !== 'ready' ||
+      !lang ||
+      !matchedLocale ||
+      voiceExamStarted ||
+      requestingMicPermissionRef.current ||
+      installingPackRef.current ||
+      recognitionBusy
+    ) {
+      return;
+    }
+
+    if (tutorPlaybackActive) {
+      stopTutorPlayback();
+    }
+
+    const epoch = sessionEpochRef.current;
+    const voiceEpoch = voiceCheckEpochRef.current;
+    const startLang = lang;
+    const startTopic = activeTopicRef.current;
+
+    setMicPermissionError('');
+    setVoiceStatusMsg('');
+    setMicRequesting(true);
+
+    if (
+      typeof navigator === 'undefined' ||
+      !navigator.mediaDevices ||
+      typeof navigator.mediaDevices.getUserMedia !== 'function'
+    ) {
+      setMicRequesting(false);
+      setMicPermissionError(activeStrings.voiceMicUnavailable);
+      return;
+    }
+
+    let granted = false;
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      stopMediaStreamTracks(stream);
+      granted = true;
+    } catch (err) {
+      if (
+        epoch !== sessionEpochRef.current ||
+        voiceEpoch !== voiceCheckEpochRef.current ||
+        activeLanguageRef.current !== startLang ||
+        activeTopicRef.current !== startTopic
+      ) {
+        return;
+      }
+      setMicRequesting(false);
+      if (document.hidden) {
+        return;
+      }
+      const kind = classifyMicPermissionError(err);
+      if (kind === 'denied') {
+        setVoiceCap('denied');
+        setMicPermissionError('');
+      } else if (kind === 'not-found') {
+        setMicPermissionError(activeStrings.voiceMicNotFound);
+      } else if (kind === 'in-use') {
+        setMicPermissionError(activeStrings.voiceMicInUse);
+      } else {
+        setMicPermissionError(activeStrings.voiceMicUnavailable);
+      }
+      return;
+    }
+
+    if (
+      epoch !== sessionEpochRef.current ||
+      voiceEpoch !== voiceCheckEpochRef.current ||
+      activeLanguageRef.current !== startLang ||
+      activeTopicRef.current !== startTopic
+    ) {
+      return;
+    }
+
+    setMicRequesting(false);
+    if (!granted || document.hidden) {
+      return;
+    }
+    onReady();
+  };
+
   const handleEditFirstAnswer = () => {
     cancelActiveTurn();
     setEditingFirstFromLaterStage(true);
     setFirstDraft(firstAnswer);
-    setShowTypeBox(true);
     setInputError('');
     setStage(lang === 'en' ? 'en_planned' : 'zh_conv_1');
   };
@@ -543,23 +737,22 @@ export function OralPracticeApp() {
   );
 
   const renderExaminer = (
-    captionText: string,
     spokenText: string,
-    opts?: { onTranscriptUpdate?: (t: string) => void; confirmed?: boolean },
+    onVoiceAnswer?: (text: string) => void,
+    confirmed = false,
   ) => {
     if (!lang) return null;
-    const play = () =>
-      void playTutorPrompt(spokenText, lang, {
-        allowAutoListen: Boolean(opts?.onTranscriptUpdate),
-        onTranscriptUpdate: opts?.onTranscriptUpdate,
-      });
+    const play = () => {
+      if (requestingMicPermissionRef.current) return;
+      void playTutorPrompt(spokenText, lang, voiceExamStarted ? onVoiceAnswer : undefined);
+    };
 
     return (
       <ExaminerStage
         lang={lang}
         turnState={turnState}
-        confirmed={opts?.confirmed}
-        captionText={captionText}
+        confirmed={confirmed}
+        captionText={spokenText}
         ttsStatusMsg={ttsStatusMsg}
         muted={muted}
         playbackActive={tutorPlaybackActive}
@@ -579,161 +772,137 @@ export function OralPracticeApp() {
     );
   };
 
-  const renderVoiceAndTypeControls = (
-    draftValue: string,
-    setDraftValue: (v: string) => void,
-    onSubmit: (v: string) => void,
-  ) => {
-    const canSpeak = voiceCap === 'ready';
-    const isBusy = tutorPlaybackActive || turnState === 'listening' || turnState === 'processing';
+  const renderVoiceSetup = () => {
+    if (voiceCap === 'ready') return null;
+    const canDownload = voiceCap === 'download-needed' && downloadableLocale && canInstallPack;
+    const notice =
+      voiceCap === 'checking' ? activeStrings.checkingVoice
+        : voiceCap === 'denied' ? activeStrings.voicePermissionDenied
+        : canDownload && voiceStatusMsg !== activeStrings.installPackFailed ? activeStrings.voicePackRequired
+        : voiceStatusMsg || activeStrings.voiceUnsupported;
 
     return (
-      <div className="oral-panel">
-        {turnState === 'speaking' && (
-          <p className="oral-status-pill oral-status-pill--active" aria-live="polite">
-            {activeStrings.speakingStatus}
-          </p>
-        )}
-        {turnState === 'listening' && (
-          <p className="oral-status-pill oral-status-pill--active" aria-live="polite">
-            {activeStrings.listeningStatus}
-          </p>
-        )}
-        {turnState === 'processing' && (
-          <p className="oral-status-pill" aria-live="polite">
-            {activeStrings.processingStatus}
-          </p>
-        )}
-        {turnState === 'review' && (
-          <p className="oral-status-pill" aria-live="polite">
-            {activeStrings.reviewStatus}
-          </p>
-        )}
-
-        {turnState === 'listening' && (
-          <button type="button" className="oral-btn-stop" onClick={handleStopListening}>
-            {activeStrings.stopAction}
+      <div className="oral-voice-notice">
+        {(!installingPack || !canDownload) && <p className="oral-status-pill" role="status">{notice}</p>}
+        {canDownload && (
+          <button
+            type="button"
+            className="oral-btn-primary"
+            disabled={installingPack}
+            onClick={() => void handleInstallPack()}
+          >
+            {installingPack
+              ? activeStrings.installingPackStatus
+              : `${activeStrings.installPackBtn} (${downloadableLocale})`}
           </button>
         )}
-
-        {canSpeak && !isBusy && !showTypeBox && draftValue.trim().length === 0 && (
-          <div className="oral-voice-stage">
-            <button
-              type="button"
-              className="oral-mic-orb"
-              aria-label={activeStrings.answerByVoice}
-              onClick={() => startMicForCurrentTurn(setDraftValue)}
-            >
-              <MicIcon size={30} />
-            </button>
-            <span className="oral-mic-label">{activeStrings.answerByVoice}</span>
-            {voiceStatusMsg && (
-              <p className="oral-status-pill" aria-live="polite">
-                {voiceStatusMsg}
-              </p>
-            )}
-            <button
-              type="button"
-              className="oral-link-btn"
-              onClick={() => setShowTypeBox(true)}
-            >
-              {activeStrings.typeInstead}
-            </button>
-          </div>
+        {!canDownload && voiceCap !== 'checking' && lang && (
+          <button type="button" className="oral-btn-secondary" onClick={() => runVoiceProbe(lang)}>
+            {activeStrings.retryVoiceSetup}
+          </button>
         )}
+      </div>
+    );
+  };
 
-        {canSpeak && !isBusy && (
-          <label className="oral-toggle-row">
-            <input
-              type="checkbox"
-              checked={autoListen}
-              onChange={(e) => setAutoListen(e.target.checked)}
-            />
-            <span>
-              <strong>{activeStrings.voiceSessionToggle}</strong>
-              <br />
-              {activeStrings.voiceSessionHint}
-            </span>
-          </label>
+  const renderVoiceStart = (onStart: () => void) => (
+    <div className="oral-panel">
+      {renderVoiceSetup()}
+      {voiceCap === 'ready' && micPermissionError && (
+        <div className="oral-voice-notice">
+          <p className="oral-status-pill oral-status-pill--error" role="alert">
+            {micPermissionError}
+          </p>
+        </div>
+      )}
+      <button
+        type="button"
+        className="oral-btn-primary"
+        aria-describedby="oral-start-mic-hint"
+        aria-busy={requestingMicPermission}
+        disabled={voiceCap !== 'ready' || requestingMicPermission || installingPack}
+        onClick={() => void beginVoiceExamWithMicPermission(onStart)}
+      >
+        {requestingMicPermission ? activeStrings.requestingMicPermission : activeStrings.startVoiceExam}
+      </button>
+      <p id="oral-start-mic-hint" className="oral-status-pill">
+        {activeStrings.startVoiceExamHint}
+      </p>
+    </div>
+  );
+
+  const renderVoiceTurn = (
+    promptText: string,
+    onVoiceAnswer: (text: string) => void,
+    recordLabel = activeStrings.answerByVoice,
+  ) => {
+    if (voiceCap !== 'ready') return renderVoiceSetup();
+    if (tutorPlaybackActive) return null;
+    if (recognitionBusy) {
+      return (
+        <div className="oral-panel">
+          <p className="oral-status-pill oral-status-pill--active" role="status">
+            {turnState === 'listening' ? activeStrings.listeningStatus : activeStrings.processingStatus}
+          </p>
+          <button type="button" className="oral-btn-stop" onClick={cancelActiveTurn}>
+            {activeStrings.cancelRecording}
+          </button>
+        </div>
+      );
+    }
+
+    const actionLabel = voiceStatusMsg ? activeStrings.retryVoice : recordLabel;
+    return (
+      <div className="oral-voice-stage">
+        {voiceStatusMsg && <p className="oral-status-pill" role="status">{voiceStatusMsg}</p>}
+        <button
+          type="button"
+          className="oral-mic-orb"
+          aria-label={actionLabel}
+          onClick={() => startMicForCurrentTurn(promptText, onVoiceAnswer)}
+        >
+          <MicIcon size={30} />
+        </button>
+        <span className="oral-mic-label">{actionLabel}</span>
+      </div>
+    );
+  };
+
+  const renderAnswerControls = (
+    promptText: string,
+    draftValue: string,
+    setDraftValue: (text: string) => void,
+    onSubmit: (text: string) => void,
+  ) => {
+    if (!keyboardMode) return renderVoiceTurn(promptText, onSubmit);
+
+    return (
+      <div className="oral-textarea-wrap">
+        <label className="oral-label" htmlFor="oral-response-input">
+          {activeStrings.yourResponseLabel}
+        </label>
+        <textarea
+          id="oral-response-input"
+          className="oral-textarea"
+          value={draftValue}
+          onChange={(event) => {
+            setDraftValue(event.target.value);
+            if (inputError) setInputError('');
+          }}
+          placeholder={activeStrings.responsePlaceholder}
+        />
+        {inputError && (
+          <p className="oral-status-pill oral-status-pill--error" role="alert">
+            {inputError}
+          </p>
         )}
-
-        {(showTypeBox || !canSpeak || draftValue.trim().length > 0) && (
-          <div className="oral-textarea-wrap">
-            <label className="oral-label" htmlFor="oral-response-input">
-              {activeStrings.yourResponseLabel}
-            </label>
-            <textarea
-              id="oral-response-input"
-              className="oral-textarea"
-              value={draftValue}
-              onChange={(e) => {
-                if (turnState === 'listening' || turnState === 'processing') {
-                  cancelActiveTurn();
-                }
-                setDraftValue(e.target.value);
-                if (inputError) setInputError('');
-              }}
-              placeholder={activeStrings.responsePlaceholder}
-            />
-            {inputError && (
-              <p className="oral-status-pill oral-status-pill--error" role="alert">
-                {inputError}
-              </p>
-            )}
-            <button
-              type="button"
-              className="oral-btn-primary"
-              onClick={() => onSubmit(draftValue)}
-            >
-              {activeStrings.submitResponse}
-            </button>
-            {canSpeak && !isBusy && (
-              <button
-                type="button"
-                className="oral-btn-secondary"
-                onClick={() => startMicForCurrentTurn(setDraftValue)}
-              >
-                <MicIcon size={17} />
-                <span>
-                  {draftValue.trim() ? activeStrings.retryVoice : activeStrings.answerByVoice}
-                </span>
-              </button>
-            )}
-          </div>
-        )}
-
-        {!canSpeak &&
-          turnState === 'idle' &&
-          (voiceStatusMsg ||
-            (voiceCap === 'download-needed' && downloadableLocale && canInstallPack)) && (
-            <div className="oral-voice-notice">
-              {voiceStatusMsg && (
-                <p
-                  className={
-                    voiceCap === 'denied'
-                      ? 'oral-status-pill oral-status-pill--error'
-                      : 'oral-status-pill'
-                  }
-                  role={voiceCap === 'denied' ? 'alert' : undefined}
-                  aria-live="polite"
-                >
-                  {voiceStatusMsg}
-                </p>
-              )}
-              {voiceCap === 'download-needed' && downloadableLocale && canInstallPack && (
-                <button
-                  type="button"
-                  className="oral-btn-secondary"
-                  disabled={installingPack}
-                  onClick={() => void handleInstallPack()}
-                >
-                  {installingPack
-                    ? activeStrings.installingPackStatus
-                    : `${activeStrings.installPackBtn} (${downloadableLocale})`}
-                </button>
-              )}
-            </div>
-          )}
+        <button
+          type="button"
+          className="oral-btn-primary"
+          onClick={() => onSubmit(draftValue)}
+        >
+          {activeStrings.submitResponse}
+        </button>
       </div>
     );
   };
@@ -974,20 +1143,11 @@ export function OralPracticeApp() {
                   )}
                 </div>
 
-                <button
-                  type="button"
-                  className="oral-btn-primary"
-                  onClick={() => {
-                    setStage('en_planned');
-                    const spoken = `${ENGLISH_EXAMINER_INTRO} ${activeTopic.question.en}`;
-                    void playTutorPrompt(spoken, 'en', {
-                      allowAutoListen: true,
-                      onTranscriptUpdate: setFirstDraft,
-                    });
-                  }}
-                >
-                  {EN_STRINGS.prepStartBtn}
-                </button>
+                {keyboardMode ? (
+                  <button type="button" className="oral-btn-primary" onClick={startEnglishExam}>
+                    {EN_STRINGS.prepStartBtn}
+                  </button>
+                ) : renderVoiceStart(startEnglishExam)}
               </div>
             </div>
           </section>
@@ -1004,12 +1164,8 @@ export function OralPracticeApp() {
 
             <div className="oral-workspace--desktop-split">
               <div className="oral-panel">
-                {renderExaminer(
-                  `${ENGLISH_EXAMINER_INTRO} ${activeTopic.caption.en}`,
-                  `${ENGLISH_EXAMINER_INTRO} ${activeTopic.question.en}`,
-                  { onTranscriptUpdate: setFirstDraft },
-                )}
-                {renderVoiceAndTypeControls(firstDraft, setFirstDraft, submitFirstAnswer)}
+                {renderExaminer(englishOpeningPrompt, submitFirstAnswer)}
+                {renderAnswerControls(englishOpeningPrompt, firstDraft, setFirstDraft, submitFirstAnswer)}
                 {editingFirstFromLaterStage && classification && (
                   <button
                     type="button"
@@ -1041,7 +1197,7 @@ export function OralPracticeApp() {
 
             <div className="oral-workspace--desktop-split">
               <div className="oral-panel">
-                <div className="oral-prev-card">
+                {keyboardMode && <div className="oral-prev-card">
                   <div className="oral-prev-card__header">
                     <span className="oral-prev-card__label">
                       {EN_STRINGS.previousAnswerLabel}
@@ -1055,15 +1211,12 @@ export function OralPracticeApp() {
                     </button>
                   </div>
                   <p className="oral-prev-card__body">{firstAnswer}</p>
-                </div>
+                </div>}
 
-                {renderExaminer(
-                  `${classification.acknowledgement} ${classification.tutorCaption}`,
-                  `${classification.acknowledgement} ${classification.followUpQuestion}`,
-                  { onTranscriptUpdate: setFollowUpDraft },
-                )}
+                {renderExaminer(followUpPrompt, submitFollowUpAnswer)}
 
-                {renderVoiceAndTypeControls(
+                {renderAnswerControls(
+                  followUpPrompt,
                   followUpDraft,
                   setFollowUpDraft,
                   submitFollowUpAnswer,
@@ -1097,132 +1250,36 @@ export function OralPracticeApp() {
                     ))}
                   </div>
                 </div>
+                {!voiceExamStarted && renderStimulusClip()}
               </div>
 
               <div className="oral-panel">
-                {renderExaminer(MANDARIN_READING_INTRO, MANDARIN_READING_INTRO)}
-
-                <p className="oral-status-pill">{ZH_STRINGS.readingInstruction}</p>
-
-                {turnState === 'listening' && (
+                {renderExaminer(MANDARIN_READING_INTRO, finishMandarinReading)}
+                {keyboardMode ? (
                   <>
-                    <p className="oral-status-pill oral-status-pill--active" aria-live="polite">
-                      {ZH_STRINGS.listeningStatus}
-                    </p>
-                    <button type="button" className="oral-btn-stop" onClick={handleStopListening}>
-                      {ZH_STRINGS.stopAction}
+                    <div className="oral-textarea-wrap">
+                      <label className="oral-label" htmlFor="zh-reading-transcript">
+                        {ZH_STRINGS.readingTranscriptLabel}
+                      </label>
+                      <textarea
+                        id="zh-reading-transcript"
+                        className="oral-textarea"
+                        value={readingDraft}
+                        onChange={(event) => setReadingDraft(event.target.value)}
+                        placeholder={ZH_STRINGS.responsePlaceholder}
+                      />
+                    </div>
+                    <button
+                      type="button"
+                      className="oral-btn-primary"
+                      onClick={() => finishMandarinReading(readingDraft)}
+                    >
+                      {readingDraft.trim() ? ZH_STRINGS.readingConfirmBtn : ZH_STRINGS.readingSilentDoneBtn}
                     </button>
                   </>
-                )}
-                {turnState === 'processing' && (
-                  <p className="oral-status-pill" aria-live="polite">
-                    {ZH_STRINGS.processingStatus}
-                  </p>
-                )}
-                {turnState === 'review' && (
-                  <p className="oral-status-pill" aria-live="polite">
-                    {ZH_STRINGS.reviewStatus}
-                  </p>
-                )}
-
-                {voiceCap === 'ready' &&
-                  !tutorPlaybackActive &&
-                  turnState !== 'listening' &&
-                  turnState !== 'processing' && (
-                    <div className="oral-voice-stage">
-                      <button
-                        type="button"
-                        className="oral-mic-orb"
-                        aria-label={ZH_STRINGS.readingReadAloudBtn}
-                        onClick={() => {
-                          setReadingMode('voice');
-                          startMicForCurrentTurn(setReadingDraft);
-                        }}
-                      >
-                        <MicIcon size={30} />
-                      </button>
-                      <span className="oral-mic-label">{ZH_STRINGS.readingReadAloudBtn}</span>
-                    </div>
-                  )}
-
-                {(readingMode === 'voice' ||
-                  readingDraft.trim().length > 0 ||
-                  voiceCap === 'denied' ||
-                  voiceCap === 'unavailable' ||
-                  voiceCap === 'download-needed') && (
-                  <div className="oral-textarea-wrap">
-                    <label className="oral-label" htmlFor="zh-reading-transcript">
-                      {ZH_STRINGS.readingTranscriptLabel}
-                    </label>
-                    <textarea
-                      id="zh-reading-transcript"
-                      className="oral-textarea"
-                      value={readingDraft}
-                      onChange={(e) => {
-                        if (turnState === 'listening' || turnState === 'processing') {
-                          cancelActiveTurn();
-                        }
-                        setReadingDraft(e.target.value);
-                      }}
-                      placeholder={ZH_STRINGS.responsePlaceholder}
-                    />
-                  </div>
-                )}
-
-                {voiceCap !== 'ready' &&
-                  turnState === 'idle' &&
-                  (voiceStatusMsg ||
-                    (voiceCap === 'download-needed' && downloadableLocale && canInstallPack)) && (
-                    <div className="oral-voice-notice">
-                      {voiceStatusMsg && (
-                        <p
-                          className={
-                            voiceCap === 'denied'
-                              ? 'oral-status-pill oral-status-pill--error'
-                              : 'oral-status-pill'
-                          }
-                          role={voiceCap === 'denied' ? 'alert' : undefined}
-                          aria-live="polite"
-                        >
-                          {voiceStatusMsg}
-                        </p>
-                      )}
-                      {voiceCap === 'download-needed' && downloadableLocale && canInstallPack && (
-                        <button
-                          type="button"
-                          className="oral-btn-secondary"
-                          disabled={installingPack}
-                          onClick={() => void handleInstallPack()}
-                        >
-                          {installingPack
-                            ? ZH_STRINGS.installingPackStatus
-                            : `${ZH_STRINGS.installPackBtn}（${downloadableLocale}）`}
-                        </button>
-                      )}
-                    </div>
-                  )}
-
-                <button
-                  type="button"
-                  className={
-                    readingDraft.trim().length > 0 || voiceCap !== 'ready'
-                      ? 'oral-btn-primary'
-                      : 'oral-btn-secondary'
-                  }
-                  onClick={() => {
-                    cancelActiveTurn();
-                    setReadingMode('done');
-                    setStage('zh_conv_1');
-                    void playTutorPrompt(activeTopic.question.zh, 'zh', {
-                      allowAutoListen: true,
-                      onTranscriptUpdate: setFirstDraft,
-                    });
-                  }}
-                >
-                  {readingDraft.trim().length > 0
-                    ? ZH_STRINGS.readingConfirmBtn
-                    : ZH_STRINGS.readingSilentDoneBtn}
-                </button>
+                ) : voiceExamStarted
+                  ? renderVoiceTurn(MANDARIN_READING_INTRO, finishMandarinReading, ZH_STRINGS.readingReadAloudBtn)
+                  : renderVoiceStart(startMandarinExam)}
               </div>
             </div>
           </section>
@@ -1239,10 +1296,8 @@ export function OralPracticeApp() {
 
             <div className="oral-workspace--desktop-split">
               <div className="oral-panel">
-                {renderExaminer(activeTopic.caption.zh, activeTopic.question.zh, {
-                  onTranscriptUpdate: setFirstDraft,
-                })}
-                {renderVoiceAndTypeControls(firstDraft, setFirstDraft, submitFirstAnswer)}
+                {renderExaminer(activeTopic.question.zh, submitFirstAnswer)}
+                {renderAnswerControls(activeTopic.question.zh, firstDraft, setFirstDraft, submitFirstAnswer)}
               </div>
               <div>{renderStimulusClip()}</div>
             </div>
@@ -1260,7 +1315,7 @@ export function OralPracticeApp() {
 
             <div className="oral-workspace--desktop-split">
               <div className="oral-panel">
-                <div className="oral-prev-card">
+                {keyboardMode && <div className="oral-prev-card">
                   <div className="oral-prev-card__header">
                     <span className="oral-prev-card__label">
                       {ZH_STRINGS.previousAnswerLabel}
@@ -1274,15 +1329,12 @@ export function OralPracticeApp() {
                     </button>
                   </div>
                   <p className="oral-prev-card__body">{firstAnswer}</p>
-                </div>
+                </div>}
 
-                {renderExaminer(
-                  `${classification.acknowledgement} ${classification.tutorCaption}`,
-                  `${classification.acknowledgement} ${classification.followUpQuestion}`,
-                  { onTranscriptUpdate: setFollowUpDraft },
-                )}
+                {renderExaminer(followUpPrompt, submitFollowUpAnswer)}
 
-                {renderVoiceAndTypeControls(
+                {renderAnswerControls(
+                  followUpPrompt,
                   followUpDraft,
                   setFollowUpDraft,
                   submitFollowUpAnswer,
@@ -1296,7 +1348,7 @@ export function OralPracticeApp() {
           </section>
         )}
 
-        {stage === 'feedback' && lang && classification && (
+        {stage === 'feedback' && lang && classification && feedback && (
           <FeedbackView
             lang={lang}
             topicId={topicId}
@@ -1304,28 +1356,13 @@ export function OralPracticeApp() {
             firstAnswer={firstAnswer}
             followUpQuestion={classification.followUpQuestion}
             followUpAnswer={followUpAnswer}
-            examinerNode={renderExaminer(
-              generateTopicFeedback(
-                topicId,
-                classification.route,
-                firstAnswer,
-                followUpAnswer,
-                lang,
-              ).acknowledgement,
-              generateTopicFeedback(
-                topicId,
-                classification.route,
-                firstAnswer,
-                followUpAnswer,
-                lang,
-              ).suggestion,
-              { confirmed: true },
-            )}
+            examinerNode={renderExaminer(`${feedback.acknowledgement} ${feedback.suggestion}`, undefined, true)}
             onRetryFollowUp={() => {
               cancelActiveTurn();
               setStage(lang === 'en' ? 'en_interaction' : 'zh_conv_2');
+              if (!keyboardMode) void playTutorPrompt(followUpPrompt, lang, submitFollowUpAnswer);
             }}
-            onEditFirst={handleEditFirstAnswer}
+            onEditFirst={keyboardMode ? handleEditFirstAnswer : undefined}
             onRestart={() => startFreshSession(lang)}
             onNewTopic={handleTryAnotherTopic}
           />
@@ -1362,7 +1399,7 @@ function FeedbackView({
   followUpAnswer: string;
   examinerNode: React.ReactNode;
   onRetryFollowUp: () => void;
-  onEditFirst: () => void;
+  onEditFirst?: () => void;
   onRestart: () => void;
   onNewTopic: () => void;
 }) {
@@ -1383,13 +1420,15 @@ function FeedbackView({
           <div className="oral-prev-card">
             <div className="oral-prev-card__header">
               <span className="oral-prev-card__label">{strings.previousAnswerLabel}</span>
-              <button
-                type="button"
-                className="oral-link-btn oral-link-btn--sm"
-                onClick={onEditFirst}
-              >
-                {strings.editPreviousAnswer}
-              </button>
+              {onEditFirst && (
+                <button
+                  type="button"
+                  className="oral-link-btn oral-link-btn--sm"
+                  onClick={onEditFirst}
+                >
+                  {strings.editPreviousAnswer}
+                </button>
+              )}
             </div>
             <p className="oral-prev-card__body">{firstAnswer}</p>
           </div>
@@ -1412,9 +1451,11 @@ function FeedbackView({
             <button type="button" className="oral-btn-primary" onClick={onRetryFollowUp}>
               {strings.feedbackRetryBtn}
             </button>
-            <button type="button" className="oral-btn-secondary" onClick={onEditFirst}>
-              {strings.feedbackEditFirstBtn}
-            </button>
+            {onEditFirst && (
+              <button type="button" className="oral-btn-secondary" onClick={onEditFirst}>
+                {strings.feedbackEditFirstBtn}
+              </button>
+            )}
             <button type="button" className="oral-btn-secondary" onClick={onNewTopic}>
               {lang === 'zh' ? '换一个题目练习' : 'Try another topic'}
             </button>

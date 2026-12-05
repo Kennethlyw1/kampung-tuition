@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Kampung Tuition | Adult judging preview</title>
+    <link rel="stylesheet" href="./style.css">
+    <script type="module" src="./app.js"></script>
+  </head>
+  <body>
+    <header><span class="brand"><span aria-hidden="true">✦</span> Kampung Tuition</span></header>
+    <main>
+      <section class="intro" aria-labelledby="title">
+        <div class="intro-heading">
+          <div>
+            <p class="topic">Oral practice · Phones at recess</p>
+            <h1 id="title">Adult judging preview</h1>
+          </div>
+          <span id="mode" class="mode">Checking mode</span>
+        </div>
+        <p id="mode-description">This private preview is for an adult playing the learner.</p>
+      </section>
+      <div class="workspace">
+        <section class="card examiner" aria-label="Practice tutor" data-state="idle">
+          <div class="portrait">
+            <img id="examiner-image" src="./examiner.jpg" alt="Portrait of the practice tutor" width="960" height="540">
+            <img class="examiner-mouth" src="./examiner-speaking.jpg" alt="" aria-hidden="true" width="960" height="540">
+            <div class="portrait-label"><span>Practice tutor</span><span class="speaking-label" aria-hidden="true">Speaking</span></div>
+          </div>
+          <div class="lesson">
+            <p id="status" class="status" role="status">Checking preview configuration…</p>
+            <p id="tutor-caption" class="caption" hidden></p>
+            <label id="adult-notice" class="adult-notice" hidden><input id="adult-ack" type="checkbox"> I am an adult role-playing the learner and agree to share microphone audio with Google Gemini for this session.</label>
+            <div class="controls">
+              <label for="language">Exam language</label>
+              <select id="language">
+                <option value="en" lang="en">English</option>
+                <option value="zh" lang="zh">华语</option>
+              </select>
+              <button id="start" type="button" disabled>Start preview</button>
+              <button id="stop" type="button" disabled>Stop</button>
+            </div>
+          </div>
+        </section>
+        <section id="clip-card" class="card stimulus" aria-labelledby="clip-title">
+          <div class="clip-copy"><h2 id="clip-title">Practice stimulus</h2><p>Students are at a school canteen during recess. A phone sits on the table.</p></div>
+          <video id="practice-video" src="./practice.mp4" controls playsinline muted preload="metadata" aria-label="School canteen at recess"></video>
+          <div id="reading-passage" class="clip-copy" lang="zh-SG" hidden>
+            <h2>朗读短文</h2>
+            <p>下课铃声一响，食堂里很快热闹起来。同学们端着餐盘坐在长凳上，一边吃东西，一边聊天。有些同学把手机收起来，专心听朋友说话。短短的课间让大家放松心情，也有机会多了解身边的同学。</p>
+          </div>
+        </section>
+      </div>
+    </main>
+  </body>
+</html>

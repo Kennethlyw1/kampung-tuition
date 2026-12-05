@@ -86,6 +86,9 @@ export interface SpeechRecognitionLike {
   interimResults: boolean;
   continuous: boolean;
   processLocally?: boolean;
+  onstart?: (() => void) | null;
+  onaudiostart?: (() => void) | null;
+  onaudioend?: (() => void) | null;
   onresult: ((ev: SpeechRecognitionEventLike) => void) | null;
   onerror: ((ev: SpeechRecognitionErrorEventLike) => void) | null;
   onend: (() => void) | null;
@@ -97,13 +100,16 @@ export interface SpeechRecognitionLike {
 export interface SpeechRecognitionCtorLike {
   new (): SpeechRecognitionLike;
   available?: (opts: { langs: string[]; processLocally?: boolean }) => Promise<string>;
-  install?: (opts: { langs: string[] }) => Promise<boolean>;
+  install?: (opts: { langs: string[]; processLocally?: boolean }) => Promise<boolean>;
 }
 
 const LOCALE_PRIORITY: Record<OralLanguage, string[]> = {
   en: ['en-SG', 'en-US', 'en-GB'],
   zh: ['zh-SG', 'zh-CN', 'zh-TW'],
 };
+const RECOGNITION_START_TIMEOUT_MS = 15_000;
+const RECOGNITION_TURN_LIMIT_MS = 120_000;
+const RECOGNITION_FINAL_TIMEOUT_MS = 8_000;
 
 export function getLocaleCandidates(lang: OralLanguage): string[] {
   return [...LOCALE_PRIORITY[lang]];
@@ -184,8 +190,8 @@ export async function probeLocalRecognition(
       matchedLocale: null,
       message:
         lang === 'zh'
-          ? '当前浏览器无法确认本地语音包，请直接打字输入回答。'
-          : 'On-device voice input could not be verified in this browser. You can type your response below.',
+          ? '当前浏览器无法确认本地语音包，请检查浏览器版本或本地语音设置后重试。'
+          : 'On-device voice input could not be verified in this browser. Check local speech settings and try again.',
     };
   }
 
@@ -195,8 +201,8 @@ export async function probeLocalRecognition(
       matchedLocale: null,
       message:
         lang === 'zh'
-          ? '此浏览器无法强制开启仅本地识别（processLocally），已停用麦克风，请直接打字。'
-          : 'This browser cannot enforce on-device-only recognition. Please type your response below.',
+          ? '此浏览器无法强制开启仅本地识别（processLocally），已停用麦克风，请检查本地语音支持后重试。'
+          : 'This browser cannot enforce on-device-only recognition. Check local speech support and try again.',
     };
   }
 
@@ -217,8 +223,8 @@ export async function probeLocalRecognition(
           canInstall: false,
           message:
             lang === 'zh'
-              ? `已就绪（本地语音包：${locale}）。点击即可开始说话，也可改用打字。`
-              : `On-device voice is ready (${locale}). Tap to speak, or type below.`,
+              ? `已就绪（本地语音包：${locale}）。点击麦克风即可开始说话。`
+              : `On-device voice is ready (${locale}). Tap to speak.`,
         };
       }
       if (
@@ -239,11 +245,11 @@ export async function probeLocalRecognition(
         message:
           lang === 'zh'
             ? canInstall
-              ? `可安装本地语音包（${firstDownloadableLocale}）以启用离线识别，也可直接打字练习。`
-              : `需要本地语音包（${firstDownloadableLocale}）才能离线识别，请直接打字练习。`
+              ? `可安装本地语音包（${firstDownloadableLocale}）以启用离线语音识别。`
+              : `需要安装本地语音包（${firstDownloadableLocale}）才能使用离线识别，请安装后重试。`
             : canInstall
-              ? `An on-device speech pack (${firstDownloadableLocale}) is available to install, or you can type below.`
-              : `An on-device speech pack (${firstDownloadableLocale}) is needed for local recognition. You can type below.`,
+              ? `An on-device speech pack (${firstDownloadableLocale}) is available to install for local recognition.`
+              : `An on-device speech pack (${firstDownloadableLocale}) is needed for local recognition. Install it and try again.`,
       };
     }
 
@@ -254,8 +260,8 @@ export async function probeLocalRecognition(
       canInstall: false,
       message:
         lang === 'zh'
-          ? '未检测到可用的本地语音包，请改用打字完成练习。'
-          : 'No on-device speech pack is available for this language. Please type below.',
+          ? '未检测到可用的本地语音包，请安装本地语音包后重试。'
+          : 'No on-device speech pack is available for this language. Install a local pack and try again.',
     };
   } catch {
     return {
@@ -265,8 +271,8 @@ export async function probeLocalRecognition(
       canInstall: false,
       message:
         lang === 'zh'
-          ? '无法确认本地语音支持，请直接打字输入。'
-          : 'Could not verify on-device voice support. Please type below.',
+          ? '无法确认本地语音支持，请稍后重试。'
+          : 'Could not verify on-device voice support. Please try again.',
     };
   }
 }
@@ -281,7 +287,7 @@ export async function installLocalPack(locale: string): Promise<boolean> {
     return false;
   }
   try {
-    return Boolean(await Ctor.install({ langs: [locale] }));
+    return Boolean(await Ctor.install({ langs: [locale], processLocally: true }));
   } catch {
     return false;
   }
@@ -289,7 +295,7 @@ export async function installLocalPack(locale: string): Promise<boolean> {
 
 export class OralSpeechController {
   private token = 0;
-  private activeRecognition: SpeechRecognitionLike | null = null;
+  private activeRecognition: { cancel: () => void; stop: () => void } | null = null;
   private cancelBundledSpeech: (() => void) | null = null;
 
   getCurrentToken(): number {
@@ -310,18 +316,7 @@ export class OralSpeechController {
         // Ignore cleanup errors
       }
     }
-    if (this.activeRecognition) {
-      const rec = this.activeRecognition;
-      this.activeRecognition = null;
-      rec.onresult = null;
-      rec.onerror = null;
-      rec.onend = null;
-      try {
-        rec.abort();
-      } catch {
-        // Ignore abort errors
-      }
-    }
+    this.activeRecognition?.cancel();
   }
 
   /**
@@ -329,13 +324,7 @@ export class OralSpeechController {
    * any captured transcript, without discarding what was already heard.
    */
   stopListening(): void {
-    if (this.activeRecognition) {
-      try {
-        this.activeRecognition.stop();
-      } catch {
-        // Ignore stop errors
-      }
-    }
+    this.activeRecognition?.stop();
   }
 
   private playBundledSpeech(
@@ -494,6 +483,7 @@ export class OralSpeechController {
     onTranscript: (text: string, isFinal: boolean) => void;
     onStateChange: (state: TurnActivityState, message?: string) => void;
     onError: (kind: 'denied' | 'no-speech' | 'unavailable', message: string) => void;
+    onComplete?: (finalText: string) => void;
   }): () => void {
     this.cancelAll();
     const Ctor = getSpeechCtor();
@@ -501,8 +491,8 @@ export class OralSpeechController {
       opts.onError(
         'unavailable',
         opts.lang === 'zh'
-          ? '语音识别不可用，请改用打字。'
-          : 'Voice recognition is unavailable. Please type instead.',
+          ? '本地语音识别不可用，请检查本地语音支持后重试。'
+          : 'On-device voice recognition is unavailable. Check local speech support and try again.',
       );
       return () => {};
     }
@@ -527,24 +517,96 @@ export class OralSpeechController {
       opts.onError(
         'unavailable',
         opts.lang === 'zh'
-          ? '此浏览器无法强制开启仅本地识别，已停用麦克风，请改用打字。'
-          : 'This browser cannot enforce on-device-only recognition. Please type instead.',
+          ? '此浏览器无法强制开启仅本地识别，已停用麦克风，请检查本地语音支持后重试。'
+          : 'This browser cannot enforce on-device-only recognition. Check local speech support and try again.',
       );
       return () => {};
     }
 
-    this.activeRecognition = recognition;
     let receivedTranscript = false;
-    let hadError = false;
+    let latestFinalText = '';
+    let settled = false;
+    let phase: 'starting' | 'active' | 'finalizing' = 'starting';
+    let watchdog: ReturnType<typeof setTimeout> | undefined;
+    const isCurrent = () => !settled && myToken === this.token;
+
+    const release = () => {
+      settled = true;
+      clearTimeout(watchdog);
+      this.activeRecognition = null;
+      if ('onstart' in recognition) recognition.onstart = null;
+      if ('onaudiostart' in recognition) recognition.onaudiostart = null;
+      if ('onaudioend' in recognition) recognition.onaudioend = null;
+      recognition.onresult = null;
+      recognition.onerror = null;
+      recognition.onend = null;
+    };
+
+    const cancel = () => {
+      release();
+      try {
+        recognition.abort();
+      } catch {
+        // The native turn may have already closed.
+      }
+    };
+
+    const fail = (kind: 'denied' | 'no-speech' | 'unavailable', message: string) => {
+      if (!isCurrent()) return;
+      cancel();
+      opts.onError(kind, message);
+    };
+
+    const schedule = (delay: number, callback: () => void) => {
+      clearTimeout(watchdog);
+      watchdog = setTimeout(callback, delay);
+    };
+
+    const awaitFinalResult = () => {
+      if (!isCurrent() || phase === 'finalizing') return;
+      phase = 'finalizing';
+      schedule(RECOGNITION_FINAL_TIMEOUT_MS, () =>
+        fail('unavailable', opts.lang === 'zh'
+          ? '本地语音识别未能完成，请重新录音。'
+          : 'On-device recognition did not finish. Please try recording again.'),
+      );
+    };
+
+    const stop = () => {
+      if (!isCurrent()) return;
+      awaitFinalResult();
+      try {
+        recognition.stop();
+      } catch {
+        // The finalization timer also covers a failed native stop.
+      }
+    };
+
+    const markStarted = () => {
+      if (!isCurrent() || phase !== 'starting') return;
+      phase = 'active';
+      schedule(RECOGNITION_TURN_LIMIT_MS, stop);
+    };
+
+    this.activeRecognition = { cancel, stop };
+    if ('onstart' in recognition) recognition.onstart = markStarted;
+    if ('onaudiostart' in recognition) recognition.onaudiostart = markStarted;
+    if ('onaudioend' in recognition) recognition.onaudioend = awaitFinalResult;
 
     recognition.onresult = (ev) => {
-      if (myToken !== this.token) return;
+      if (!isCurrent()) return;
+      markStarted();
       let combined = '';
+      let finalCombined = '';
       let hasFinal = false;
       for (let i = 0; i < ev.results.length; i += 1) {
         const res = ev.results[i];
         if (res.length > 0) {
-          combined += res[0].transcript;
+          const piece = res[0].transcript;
+          combined += piece;
+          if (res.isFinal) {
+            finalCombined += piece;
+          }
         }
         if (res.isFinal) {
           hasFinal = true;
@@ -553,77 +615,75 @@ export class OralSpeechController {
       if (combined.trim()) {
         receivedTranscript = true;
       }
+      latestFinalText = finalCombined.trim();
       opts.onTranscript(combined, hasFinal);
-      if (hasFinal) {
+      if (hasFinal && isCurrent()) {
+        awaitFinalResult();
         opts.onStateChange('processing');
       }
     };
 
     recognition.onerror = (ev) => {
-      if (myToken !== this.token) return;
-      hadError = true;
       if (ev.error === 'not-allowed' || ev.error === 'service-not-allowed') {
-        opts.onError(
+        fail(
           'denied',
           opts.lang === 'zh'
-            ? '麦克风权限被拒绝，你可以直接打字输入回答。'
-            : 'Microphone permission was denied. You can type your response below.',
+            ? '麦克风权限被拒绝，请在浏览器设置中允许麦克风后重试。'
+            : 'Microphone permission was denied. Allow microphone access in browser settings and try again.',
         );
       } else if (ev.error === 'no-speech') {
-        opts.onError(
+        fail(
           'no-speech',
           opts.lang === 'zh'
-            ? '没有听到声音，你可以再试一次，或改用打字。'
-            : 'No speech was detected. Try recording again or type below.',
+            ? '没有听到声音，请靠近麦克风再试一次。'
+            : 'No speech was detected. Please try speaking again.',
         );
-      } else if (ev.error === 'aborted') {
-        // Intentional cancel; ignore
       } else {
-        opts.onError(
+        // Our own cancel removes the handler before calling abort().
+        fail(
           'unavailable',
           opts.lang === 'zh'
-            ? '本地语音识别中断，请改用打字或重试。'
-            : 'On-device recognition stopped. You can type below or try again.',
+            ? '本地语音识别中断，请重新录音。'
+            : 'On-device recognition was interrupted. Please try recording again.',
         );
       }
     };
 
     recognition.onend = () => {
-      if (myToken !== this.token) return;
-      if (this.activeRecognition === recognition) {
-        this.activeRecognition = null;
-      }
-      if (!hadError) {
-        if (receivedTranscript) {
-          opts.onStateChange('review');
-        } else {
-          opts.onError(
-            'no-speech',
-            opts.lang === 'zh'
-              ? '没有识别到内容，请再试一次或直接打字。'
-              : 'Nothing was heard. Try again or type your response below.',
-          );
-        }
+      if (!isCurrent()) return;
+      release();
+      if (receivedTranscript) {
+        opts.onStateChange('review');
+        if (latestFinalText && myToken === this.token) opts.onComplete?.(latestFinalText);
+      } else {
+        opts.onError(
+          'no-speech',
+          opts.lang === 'zh'
+            ? '没有识别到内容，请再试一次。'
+            : 'Nothing was heard. Please try speaking again.',
+        );
       }
     };
 
+    schedule(RECOGNITION_START_TIMEOUT_MS, () =>
+      fail('unavailable', opts.lang === 'zh'
+        ? '麦克风未能开始录音，请检查麦克风后重试。'
+        : 'The microphone did not start. Check your microphone and try recording again.'),
+    );
     opts.onStateChange('listening');
     try {
-      recognition.start();
+      if (isCurrent()) recognition.start();
     } catch {
-      if (myToken === this.token) {
-        this.activeRecognition = null;
-        opts.onError(
-          'unavailable',
-          opts.lang === 'zh'
-            ? '无法启动麦克风，请改用打字。'
-            : 'Could not start the microphone. Please type below.',
-        );
-      }
+      fail(
+        'unavailable',
+        opts.lang === 'zh'
+          ? '无法启动麦克风，请检查麦克风权限或连接后重试。'
+          : 'Could not start the microphone. Check permissions or microphone connection and try again.',
+      );
     }
 
     return () => {
-      if (myToken === this.token) {
+      if (isCurrent()) {
         this.cancelAll();
       }
     };

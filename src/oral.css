@@ -538,7 +538,7 @@
 
 .oral-audio-bar {
   display: grid;
-  grid-template-columns: 1.25fr 0.9fr 0.85fr;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   background: var(--oral-surface);
   border: 1px solid var(--oral-border);
   border-radius: var(--oral-radius-md);
@@ -553,6 +553,7 @@
   color: var(--oral-ink);
   font-size: 0.86rem;
   font-weight: 600;
+  min-width: 0;
   min-height: 44px;
   padding: 0.55rem 0.65rem;
   cursor: pointer;
@@ -561,6 +562,32 @@
   justify-content: center;
   gap: 0.4rem;
   transition: background-color 0.14s ease;
+}
+
+.oral-audio-bar__btn svg {
+  flex: none;
+}
+
+.oral-audio-bar__btn span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.oral-audio-bar__btn:focus-visible {
+  outline-offset: -3px;
+}
+
+@media (max-width: 360px) {
+  .oral-audio-bar__btn {
+    font-size: 0.75rem;
+    gap: 0.25rem;
+    padding-inline: 0.2rem;
+  }
+
+  .oral-audio-bar__btn svg {
+    width: 14px;
+    height: 14px;
+  }
 }
 
 .oral-audio-bar__btn + .oral-audio-bar__btn {
@@ -948,6 +975,7 @@
   border: 1px solid var(--oral-border);
   border-radius: var(--oral-radius-xl);
   overflow: hidden;
+  scroll-margin-top: 4.75rem;
   box-shadow: var(--oral-shadow-sm);
   transition: border-color 0.2s ease, box-shadow 0.2s ease;
 }
@@ -977,27 +1005,54 @@
   object-position: center 22%;
 }
 
+.oral-examiner-gesture {
+  --gesture-mask: radial-gradient(ellipse 41% 92% at 51% 68%, #000 59%, transparent 98%);
+  position: absolute;
+  inset: 0;
+  visibility: hidden;
+  -webkit-mask-image: var(--gesture-mask);
+  mask-image: var(--gesture-mask);
+  transform-origin: 51% 90%;
+  pointer-events: none;
+}
+
 .oral-examiner-mouth {
+  --mouth-mask: radial-gradient(ellipse 10.5% 13% at 51.2% 52%, #000 60%, transparent 98%);
   position: absolute;
   inset: 0;
   width: 100%;
   height: 100%;
   object-fit: cover;
   object-position: center 22%;
-  mask-image: radial-gradient(ellipse 9% 11% at 51.2% 51%, #000 53%, transparent 95%);
+  -webkit-mask-image: var(--mouth-mask);
+  mask-image: var(--mouth-mask);
   opacity: 0;
   pointer-events: none;
 }
 
+@keyframes oral-examiner-gesture {
+  0%, 100% { transform: translate(0, 0) rotate(0deg) scale(1); }
+  13% { transform: translate(0.35%, -0.9%) rotate(0.7deg) scale(1.04); }
+  29% { transform: translate(-0.4%, 1.4%) rotate(-1.35deg) scale(1.04); }
+  47% { transform: translate(-1%, -0.4%) rotate(-0.7deg) scale(1.025); }
+  65% { transform: translate(0.65%, 0.6%) rotate(1.15deg) scale(1.035); }
+  83% { transform: translate(0.3%, -0.5%) rotate(0.45deg) scale(1.02); }
+}
+
 @keyframes oral-examiner-speak {
-  0%, 43%, 79%, 100% { opacity: 0; }
-  10%, 33%, 63%, 93% { opacity: 1; }
-  22%, 53% { opacity: 0.3; }
+  0%, 21%, 43%, 70%, 100% { opacity: 0; }
+  8%, 33%, 53%, 61%, 84% { opacity: 1; }
+  14%, 57%, 92% { opacity: 0.4; }
 }
 
 @media (prefers-reduced-motion: no-preference) {
+  .oral-examiner-card--speaking .oral-examiner-gesture {
+    visibility: visible;
+    animation: oral-examiner-gesture 4.8s ease-in-out infinite;
+  }
+
   .oral-examiner-card--speaking .oral-examiner-mouth {
-    animation: oral-examiner-speak 1.15s linear infinite;
+    animation: oral-examiner-speak 1.68s linear infinite;
   }
 }
 
@@ -1006,6 +1061,7 @@
   inset-inline: 0.75rem;
   bottom: 0.7rem;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 0.5rem;
@@ -1043,7 +1099,17 @@
   border-color: transparent;
 }
 
+.oral-examiner-badge--speaking {
+  font-weight: 750;
+}
+
+.oral-examiner-badge--starting {
+  background: #f2f7f4;
+  color: var(--oral-jade-hover);
+}
+
 .oral-examiner-dot {
+  flex: none;
   width: 7px;
   height: 7px;
   border-radius: 999px;

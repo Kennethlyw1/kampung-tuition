@@ -212,7 +212,7 @@ describe('processLocally fail-closed enforcement', () => {
   });
 
   it('reports exact downloadableLocale without auto-installing, and installs only on explicit opt-in', async () => {
-    const installSpy = vi.fn(async (_opts: { langs: string[] }) => true);
+    const installSpy = vi.fn(async (_opts: { langs: string[]; processLocally?: boolean }) => true);
     const startSpy = vi.fn();
     let installed = false;
 
@@ -230,7 +230,7 @@ describe('processLocally fail-closed enforcement', () => {
         }
         return 'unavailable';
       }
-      static async install(opts: { langs: string[] }) {
+      static async install(opts: { langs: string[]; processLocally?: boolean }) {
         installed = true;
         return installSpy(opts);
       }
@@ -254,8 +254,9 @@ describe('processLocally fail-closed enforcement', () => {
 
       const ok = await installLocalPack('zh-SG');
       expect(ok).toBe(true);
-      expect(installSpy).toHaveBeenCalledWith({ langs: ['zh-SG'] });
+      expect(installSpy).toHaveBeenCalledWith({ langs: ['zh-SG'], processLocally: true });
       expect(startSpy).not.toHaveBeenCalled();
+      expect(before.message).not.toMatch(/type|打字/i);
 
       const after = await probeLocalRecognition('zh');
       expect(after.status).toBe('ready');
@@ -363,6 +364,309 @@ describe('OralSpeechController cancellation & late callbacks', () => {
       expect(abortSpy).toHaveBeenCalledTimes(1);
     } finally {
       g.window = prevWindow;
+    }
+  });
+});
+
+describe('startListening onComplete turn advancement', () => {
+  function setupMockRecognition() {
+    const holder: {
+      instance: {
+        onstart: (() => void) | null;
+        onaudiostart: (() => void) | null;
+        onaudioend: (() => void) | null;
+        onresult: ((ev: unknown) => void) | null;
+        onerror: ((ev: unknown) => void) | null;
+        onend: (() => void) | null;
+        stop: ReturnType<typeof vi.fn>;
+        abort: ReturnType<typeof vi.fn>;
+      } | null;
+    } = { instance: null };
+
+    class ControllableRecognition {
+      lang = 'en-SG';
+      interimResults = true;
+      continuous = false;
+      processLocally = true;
+      onstart: (() => void) | null = null;
+      onaudiostart: (() => void) | null = null;
+      onaudioend: (() => void) | null = null;
+      onresult: ((ev: unknown) => void) | null = null;
+      onerror: ((ev: unknown) => void) | null = null;
+      onend: (() => void) | null = null;
+      stop = vi.fn(() => {
+        this.onend?.();
+      });
+      abort = vi.fn();
+      start() {
+        holder.instance = this;
+      }
+    }
+
+    const g = globalThis as unknown as { window?: Record<string, unknown> };
+    const prevWindow = g.window;
+    g.window = { SpeechRecognition: ControllableRecognition };
+
+    return {
+      holder,
+      restore: () => {
+        g.window = prevWindow;
+      },
+    };
+  }
+
+  it('invokes onComplete once with nonempty final text on natural end or stop, preserving review', () => {
+    const { holder, restore } = setupMockRecognition();
+    try {
+      const ctrl = new OralSpeechController();
+      const onTranscript = vi.fn();
+      const onStateChange = vi.fn();
+      const onComplete = vi.fn();
+
+      ctrl.startListening({
+        lang: 'en',
+        locale: 'en-SG',
+        onTranscript,
+        onStateChange,
+        onError: vi.fn(),
+        onComplete,
+      });
+
+      holder.instance?.onresult?.({
+        results: {
+          length: 1,
+          0: { isFinal: true, length: 1, 0: { transcript: '  We would talk more  ' } },
+        },
+      });
+
+      ctrl.stopListening();
+      // Duplicate late onend must not fire onComplete twice
+      holder.instance?.onend?.();
+
+      expect(onTranscript).toHaveBeenCalledWith('  We would talk more  ', true);
+      expect(onStateChange).toHaveBeenCalledWith('review');
+      expect(onComplete).toHaveBeenCalledTimes(1);
+      expect(onComplete).toHaveBeenCalledWith('We would talk more');
+    } finally {
+      restore();
+    }
+  });
+
+  it('does not invoke onComplete for interim-only results', () => {
+    const { holder, restore } = setupMockRecognition();
+    try {
+      const ctrl = new OralSpeechController();
+      const onTranscript = vi.fn();
+      const onStateChange = vi.fn();
+      const onComplete = vi.fn();
+
+      ctrl.startListening({
+        lang: 'en',
+        locale: 'en-SG',
+        onTranscript,
+        onStateChange,
+        onError: vi.fn(),
+        onComplete,
+      });
+
+      holder.instance?.onresult?.({
+        results: {
+          length: 1,
+          0: { isFinal: false, length: 1, 0: { transcript: 'We would...' } },
+        },
+      });
+      holder.instance?.onend?.();
+
+      expect(onTranscript).toHaveBeenCalledWith('We would...', false);
+      expect(onStateChange).toHaveBeenCalledWith('review');
+      expect(onComplete).not.toHaveBeenCalled();
+    } finally {
+      restore();
+    }
+  });
+
+  it('ignores errors, cancellations, and stale callbacks without invoking onComplete, and omits typing copy', () => {
+    const { holder, restore } = setupMockRecognition();
+    try {
+      const ctrl = new OralSpeechController();
+      const onComplete = vi.fn();
+      const onError = vi.fn();
+
+      ctrl.startListening({
+        lang: 'zh',
+        locale: 'zh-SG',
+        onTranscript: vi.fn(),
+        onStateChange: vi.fn(),
+        onError,
+        onComplete,
+      });
+
+      const firstRec = holder.instance;
+      firstRec?.onresult?.({
+        results: {
+          length: 1,
+          0: { isFinal: true, length: 1, 0: { transcript: '我们可以多聊天' } },
+        },
+      });
+      // Cancel before end -> stale onend must be ignored
+      ctrl.cancelAll();
+      firstRec?.onend?.();
+      expect(onComplete).not.toHaveBeenCalled();
+
+      // New turn that errors -> onComplete must not fire and error copy must not mention typing
+      ctrl.startListening({
+        lang: 'en',
+        locale: 'en-SG',
+        onTranscript: vi.fn(),
+        onStateChange: vi.fn(),
+        onError,
+        onComplete,
+      });
+      holder.instance?.onerror?.({ error: 'not-allowed' });
+      holder.instance?.onend?.();
+
+      expect(onComplete).not.toHaveBeenCalled();
+      expect(onError).toHaveBeenCalledWith('denied', expect.any(String));
+      const errMsg = onError.mock.calls[0][1] as string;
+      expect(errMsg).not.toMatch(/type|打字/i);
+    } finally {
+      restore();
+    }
+  });
+
+  function startTimedRecognition(lang: 'en' | 'zh' = 'en') {
+    const controller = new OralSpeechController();
+    const onError = vi.fn();
+    const onComplete = vi.fn();
+    const onStateChange = vi.fn();
+    controller.startListening({
+      lang,
+      locale: lang === 'en' ? 'en-SG' : 'zh-SG',
+      onTranscript: vi.fn(),
+      onStateChange,
+      onError,
+      onComplete,
+    });
+    return { controller, onError, onComplete, onStateChange };
+  }
+
+  it.each([
+    ['en', /interrupted.*try recording again/i],
+    ['zh', /中断.*重新录音/],
+  ] as const)('reports an unexpected browser abort as a retry in %s', (lang, message) => {
+    vi.useFakeTimers();
+    const { holder, restore } = setupMockRecognition();
+    try {
+      const { onError, onComplete } = startTimedRecognition(lang);
+      const recognition = holder.instance!;
+      const lateEnd = recognition.onend;
+      recognition.onerror?.({ error: 'aborted' });
+      lateEnd?.();
+
+      expect(onError).toHaveBeenCalledExactlyOnceWith('unavailable', expect.stringMatching(message));
+      expect(onComplete).not.toHaveBeenCalled();
+      expect(recognition.abort).toHaveBeenCalledOnce();
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      restore();
+      vi.useRealTimers();
+    }
+  });
+
+  it('reports a retry and releases the microphone if capture never starts', () => {
+    vi.useFakeTimers();
+    const { holder, restore } = setupMockRecognition();
+    try {
+      const { onError, onComplete } = startTimedRecognition();
+      const recognition = holder.instance!;
+      const lateStart = recognition.onaudiostart;
+
+      vi.advanceTimersByTime(14_999);
+      expect(onError).not.toHaveBeenCalled();
+      vi.advanceTimersByTime(1);
+      lateStart?.();
+
+      expect(onError).toHaveBeenCalledExactlyOnceWith('unavailable', expect.stringMatching(/did not start/));
+      expect(recognition.abort).toHaveBeenCalledOnce();
+      expect(onComplete).not.toHaveBeenCalled();
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      restore();
+      vi.useRealTimers();
+    }
+  });
+
+  it('does not advance on a final transcript if the native end event never arrives', () => {
+    vi.useFakeTimers();
+    const { holder, restore } = setupMockRecognition();
+    try {
+      const { onError, onComplete, onStateChange } = startTimedRecognition();
+      const recognition = holder.instance!;
+      const lateEnd = recognition.onend;
+      recognition.onstart?.();
+      recognition.onresult?.({
+        results: [{ isFinal: true, length: 1, 0: { transcript: 'We would talk more.' } }],
+      });
+
+      expect(onStateChange).toHaveBeenLastCalledWith('processing');
+      vi.advanceTimersByTime(8_000);
+      lateEnd?.();
+
+      expect(onError).toHaveBeenCalledExactlyOnceWith('unavailable', expect.stringMatching(/did not finish/));
+      expect(recognition.abort).toHaveBeenCalledOnce();
+      expect(onComplete).not.toHaveBeenCalled();
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      restore();
+      vi.useRealTimers();
+    }
+  });
+
+  it('allows two minutes of capture, then asks the browser to finish with a bounded grace period', () => {
+    vi.useFakeTimers();
+    const { holder, restore } = setupMockRecognition();
+    try {
+      const { onError, onComplete } = startTimedRecognition();
+      const recognition = holder.instance!;
+      recognition.stop.mockImplementation(() => {});
+      recognition.onaudiostart?.();
+
+      vi.advanceTimersByTime(119_999);
+      expect(recognition.stop).not.toHaveBeenCalled();
+      expect(onError).not.toHaveBeenCalled();
+      vi.advanceTimersByTime(1);
+      expect(recognition.stop).toHaveBeenCalledOnce();
+      expect(recognition.abort).not.toHaveBeenCalled();
+      vi.advanceTimersByTime(8_000);
+
+      expect(onError).toHaveBeenCalledExactlyOnceWith('unavailable', expect.stringMatching(/did not finish/));
+      expect(recognition.abort).toHaveBeenCalledOnce();
+      expect(onComplete).not.toHaveBeenCalled();
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      restore();
+      vi.useRealTimers();
+    }
+  });
+
+  it('cancels silently even if the browser dispatches an abort after the app stops the turn', () => {
+    vi.useFakeTimers();
+    const { holder, restore } = setupMockRecognition();
+    try {
+      const { controller, onError, onComplete } = startTimedRecognition();
+      const recognition = holder.instance!;
+      const lateError = recognition.onerror;
+      controller.cancelAll();
+      lateError?.({ error: 'aborted' });
+      vi.runAllTimers();
+
+      expect(recognition.abort).toHaveBeenCalledOnce();
+      expect(onError).not.toHaveBeenCalled();
+      expect(onComplete).not.toHaveBeenCalled();
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      restore();
+      vi.useRealTimers();
     }
   });
 });
