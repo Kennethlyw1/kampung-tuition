@@ -1,13 +1,16 @@
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
-import { pipeline } from 'node:stream';
+import { pipeline, Readable } from 'node:stream';
 import { fileURLToPath } from 'node:url';
 import { createPreviewHandler } from './eval/live-preview/server.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DIST_DIR = path.join(__dirname, 'dist');
 const PORT = Number(process.env.PORT || 8080);
+const DEMO_FILENAME = 'Kampung-Tuition-Extended-Demo.mp4';
+const DEMO_URL = `https://github.com/Kennethlyw1/kampung-tuition/releases/download/justbuildlah-2026/${DEMO_FILENAME}`;
+const DEMO_BYTES = 6_202_053;
 
 let handleJudges;
 if (process.env.KAMPUNG_LIVE_HOSTED === '1') {
@@ -214,8 +217,73 @@ function parseByteRange(header, size) {
   return start <= end ? { start, end } : null;
 }
 
+async function streamDemo(req, res) {
+  if (req.method !== 'GET' && req.method !== 'HEAD') {
+    res.writeHead(405, { Allow: 'GET, HEAD', 'Content-Length': 0 });
+    res.end();
+    return;
+  }
+
+  const range = req.headers.range;
+  if (range && !/^bytes=(?:\d+-\d*|-\d+)$/i.test(range.trim())) {
+    res.writeHead(416, {
+      'Accept-Ranges': 'bytes',
+      'Content-Range': `bytes */${DEMO_BYTES}`,
+      'Content-Length': 0,
+    });
+    res.end();
+    return;
+  }
+
+  const controller = new AbortController();
+  res.once('close', () => {
+    if (!res.writableFinished) controller.abort();
+  });
+
+  try {
+    const upstream = await fetch(DEMO_URL, {
+      method: req.method,
+      headers: { 'Accept-Encoding': 'identity', ...(range ? { Range: range } : {}) },
+      signal: controller.signal,
+    });
+    if (![200, 206, 416].includes(upstream.status)) {
+      await upstream.body?.cancel();
+      throw new Error(`Unexpected demo origin status ${upstream.status}`);
+    }
+
+    const headers = {
+      'Content-Type': 'video/mp4',
+      'Content-Disposition': `inline; filename="${DEMO_FILENAME}"`,
+      'Accept-Ranges': 'bytes',
+      'Cache-Control': upstream.status === 416 ? 'no-store' : 'public, max-age=3600',
+      'X-Content-Type-Options': 'nosniff',
+      'Referrer-Policy': 'no-referrer',
+    };
+    for (const name of ['Content-Length', 'Content-Range', 'ETag', 'Last-Modified']) {
+      const value = upstream.headers.get(name);
+      if (value !== null) headers[name] = value;
+    }
+    res.writeHead(upstream.status, headers);
+    if (upstream.body) pipeline(Readable.fromWeb(upstream.body), res, () => {});
+    else res.end();
+  } catch {
+    if (controller.signal.aborted) return;
+    if (res.headersSent) {
+      res.destroy();
+    } else {
+      res.writeHead(502, { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' });
+      res.end(req.method === 'HEAD' ? undefined : 'The demo video is temporarily unavailable.');
+    }
+  }
+}
+
 const server = http.createServer((req, res) => {
-  const urlPath = (req.url || '/').split('?')[0];
+  let urlPath = (req.url || '/').split('?')[0];
+  if (urlPath === '/demo/video.mp4') {
+    void streamDemo(req, res);
+    return;
+  }
+  if (urlPath === '/demo' || urlPath === '/demo/') urlPath = '/demo/index.html';
   if (handleJudges && (req.method === 'GET' || req.method === 'HEAD')) {
     const bareHomepage = urlPath === '/' && !new URLSearchParams(req.url?.split('?')[1]).has('topic');
     if (urlPath === '/judges' || bareHomepage) {
