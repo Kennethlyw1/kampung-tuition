@@ -108,6 +108,10 @@
   outline-color: var(--oral-lime);
 }
 
+.oral-nav__compact {
+  display: none;
+}
+
 .oral-main {
   width: 100%;
   max-width: 1240px;
@@ -117,8 +121,13 @@
 }
 
 @media (max-width: 379px) {
-  .oral-nav__practice {
+  .oral-nav__practice,
+  .oral-nav__wide {
     display: none;
+  }
+
+  .oral-nav__compact {
+    display: inline;
   }
 }
 

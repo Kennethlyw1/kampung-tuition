@@ -12,6 +12,7 @@ import {
   type PracticeTopicId,
   type TopicFollowUp,
 } from './data/practiceTopics';
+import { getCoachingFocus, readDemoProfile, saveFeedbackSummary, type FeedbackSummary } from './lib/feedbackHistory';
 import { getSpokenRepeatTarget } from './lib/oralRepeat';
 import {
   ENGLISH_EXAMINER_INTRO,
@@ -260,6 +261,9 @@ export function OralPracticeApp() {
   const mutedRef = useRef(false);
   const readingPassageRef = useRef<HTMLDivElement>(null);
   const firstQuestionRef = useRef('');
+  const [initialDemoProfile] = useState(readDemoProfile);
+  const sessionProfileRef = useRef(initialDemoProfile);
+  const sessionSummaryRef = useRef<Pick<FeedbackSummary, 'id' | 'completedAt'> | null>(null);
   const playTutorPromptRef = useRef<
     ((spokenText: string, targetLang: OralLanguage, onVoiceAnswer?: (text: string) => void, resumePrompt?: string) => Promise<void>) | null
   >(null);
@@ -275,6 +279,7 @@ export function OralPracticeApp() {
   const feedback = stage === 'feedback' && lang && classification
     ? generateTopicFeedback(topicId, classification.route, firstAnswer, followUpAnswer, lang)
     : null;
+  const coachingFocus = classification ? getCoachingFocus(classification.route) : null;
   const recognitionBusy = turnState === 'listening' || turnState === 'processing';
   const readingPassageTurnActive =
     stage === 'zh_reading' &&
@@ -283,6 +288,21 @@ export function OralPracticeApp() {
     !keyboardMode &&
     isMobileViewport &&
     recognitionBusy;
+
+  useEffect(() => {
+    const profile = sessionProfileRef.current;
+    if (stage !== 'feedback' || !profile || !lang || !coachingFocus || !globalThis.crypto?.randomUUID) return;
+    sessionSummaryRef.current ??= {
+      id: crypto.randomUUID(),
+      completedAt: new Date().toISOString(),
+    };
+    saveFeedbackSummary(profile, {
+      ...sessionSummaryRef.current,
+      language: lang,
+      topicId,
+      focus: coachingFocus,
+    });
+  }, [stage, lang, topicId, coachingFocus]);
 
   const stopTutorPlayback = useCallback(() => {
     speechCtrl.cancelAll();
@@ -518,6 +538,8 @@ export function OralPracticeApp() {
     (targetLang: OralLanguage, nextTopicId?: PracticeTopicId) => {
       cancelActiveTurn();
       firstQuestionRef.current = '';
+      sessionProfileRef.current = readDemoProfile();
+      sessionSummaryRef.current = null;
       setPendingSwitchLang(null);
       if (activeLanguageRef.current !== targetLang) {
         installInterruptedByHideRef.current = false;
@@ -1020,8 +1042,12 @@ export function OralPracticeApp() {
             <a className="oral-nav__practice" href="/practice/" aria-current="page">
               {displayLang === 'zh' ? '口试练习' : 'Practice'}
             </a>
-            <a href={`/plan/?lang=${displayLang}`}>
-              {displayLang === 'zh' ? '训练计划' : 'Training plan'}
+            <a href={`/plan/?lang=${displayLang}`} aria-label={displayLang === 'zh' ? '训练计划' : 'Training plan'}>
+              <span className="oral-nav__wide">{displayLang === 'zh' ? '训练计划' : 'Training plan'}</span>
+              <span className="oral-nav__compact">{displayLang === 'zh' ? '计划' : 'Plan'}</span>
+            </a>
+            <a href={`/history/?lang=${displayLang}`} aria-label={displayLang === 'zh' ? '反馈记录' : 'Feedback history'}>
+              {displayLang === 'zh' ? '记录' : 'History'}
             </a>
           </nav>
         </div>
@@ -1501,7 +1527,7 @@ function FeedbackView({
 }) {
   const strings = lang === 'zh' ? ZH_STRINGS : EN_STRINGS;
   const feedback = generateTopicFeedback(topicId, route, firstAnswer, followUpAnswer, lang);
-  const suggestedFocus = route === 'unclear' || route === 'mixed' ? 'ideas' : 'follow-up';
+  const suggestedFocus = getCoachingFocus(route);
 
   return (
     <section className="oral-workspace oral-coaching" aria-labelledby="feedback-heading">
@@ -1544,6 +1570,9 @@ function FeedbackView({
           <div className="oral-actions-row">
             <a className="oral-btn-secondary oral-coaching-plan" href={`/plan/?lang=${lang}&suggestedFocus=${suggestedFocus}`}>
               {lang === 'zh' ? '根据建议制定计划' : 'Use this feedback in my plan'}
+            </a>
+            <a className="oral-btn-secondary" href={`/history/?lang=${lang}`}>
+              {lang === 'zh' ? '查看反馈记录' : 'View feedback history'}
             </a>
             <button type="button" className="oral-btn-primary" onClick={onRestart}>
               {strings.feedbackRestartBtn} <ArrowRightIcon />
