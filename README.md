@@ -1,6 +1,6 @@
 # Kampung Tuition
 
-[Hackathon app on Cloud Run](https://kampung-tuition-695576423495.asia-southeast1.run.app/) · [On-device school recess practice](https://kampung-tuition-695576423495.asia-southeast1.run.app/practice/?topic=canteen-recess)
+[Hackathon app on Cloud Run](https://kampung-tuition-695576423495.asia-southeast1.run.app/) · [On-device school recess practice](https://kampung-tuition-695576423495.asia-southeast1.run.app/practice/?topic=canteen-recess) · [Demo video (1:53)](https://github.com/Kennethlyw1/kampung-tuition/releases/download/justbuildlah-2026/Kampung-Tuition-Redesign-Spoken-Demo.mp4)
 
 Mobile-first, voice-only bilingual secondary-school **oral practice** (**口试练习**) app for a Singapore community tuition centre.
 Choose English or Mandarin at `/practice/`. Sessions rotate between school recess, food waste, and peer support. Use `?topic=canteen-recess`, `?topic=food-waste`, or `?topic=peer-support` to open a specific practice topic. The Secondary 1 maths lesson is at `/math`.
@@ -9,7 +9,7 @@ The training planner at `/plan/` recommends weekly sessions after the learner ch
 
 ## Try the demo
 
-1. Open the school recess demo in a browser that supports on-device speech recognition. Choose **English**, play the 15-second scene, and install the local speech pack if prompted.
+1. Open the school recess demo in a browser that supports on-device speech recognition. Choose **English** and select **Start practice**. Play the 15-second scene and install the local speech pack if prompted.
 2. Select **Start spoken exam** and allow the microphone. When the examiner finishes, say “We would talk more with friends.” The examiner hears the completed answer and asks about activities at recess. In a new attempt, say “I sometimes need to contact my parents” to hear a question about a fair rule for calling home.
 3. Choose **华语**, review the scene and passage, then select **开始口试**. Read the passage aloud when prompted. The examiner continues to the conversation after hearing the reading.
 
