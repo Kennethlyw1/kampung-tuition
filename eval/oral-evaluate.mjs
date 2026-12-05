@@ -61,7 +61,8 @@ async function classifyWithGoogle(fixture, key, model) {
           generationConfig: {
             temperature: 0,
             candidateCount: 1,
-            maxOutputTokens: 256,
+            maxOutputTokens: 1024,
+            ...(model === 'gemini-4-neon' ? { thinkingConfig: { thinkingLevel: 'LOW' } } : {}),
             responseMimeType: 'application/json',
             responseJsonSchema: {
               type: 'object',
