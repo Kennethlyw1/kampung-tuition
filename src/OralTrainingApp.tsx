@@ -224,11 +224,8 @@ export default function OralTrainingApp() {
       <div className="training-content">
         <div className="training-topbar">
           <a className="training-brand" href="/practice/" lang="en">
-            <svg className="training-brand-mark" viewBox="0 0 28 28" fill="currentColor" aria-hidden="true">
-              <rect x="2" y="2" width="10.5" height="10.5" rx="2.5" />
-              <rect x="15.5" y="2" width="10.5" height="10.5" rx="2.5" />
-              <rect x="2" y="15.5" width="10.5" height="10.5" rx="2.5" />
-              <rect x="15.5" y="15.5" width="10.5" height="10.5" rx="2.5" />
+            <svg className="training-brand-mark" viewBox="0 0 28 28" aria-hidden="true">
+              <use href="/images/kampung-house.svg#house" />
             </svg>
             <span aria-hidden="true">←</span> Kampung Tuition
           </a>

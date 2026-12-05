@@ -79,14 +79,10 @@ const JUDGES_UNAVAILABLE_HTML = `<!doctype html>
         white-space: nowrap;
       }
       .mark {
-        display: grid;
-        grid-template: repeat(2, 0.5rem) / repeat(2, 0.5rem);
-        gap: 2px;
+        width: 1.4rem;
+        height: 1.4rem;
+        color: var(--lime);
         flex: none;
-      }
-      .mark i {
-        border-radius: 2px;
-        background: var(--lime);
       }
       .tag {
         font-size: 0.8rem;
@@ -162,7 +158,12 @@ const JUDGES_UNAVAILABLE_HTML = `<!doctype html>
   <body>
     <header>
       <div class="bar">
-        <span class="brand"><span class="mark" aria-hidden="true"><i></i><i></i><i></i><i></i></span>Kampung Tuition</span>
+        <span class="brand">
+          <svg class="mark" viewBox="0 0 28 28" aria-hidden="true">
+            <use href="/images/kampung-house.svg#house"></use>
+          </svg>
+          Kampung Tuition
+        </span>
         <span class="tag">Judges preview</span>
       </div>
     </header>

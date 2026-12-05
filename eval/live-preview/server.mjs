@@ -23,6 +23,7 @@ const staticFiles = new Map([
   ['/pcm-worklet.js', ['pcm-worklet.js', 'text/javascript; charset=utf-8']],
   ['/style.css', ['style.css', 'text/css; charset=utf-8']],
   ['/fonts/InstrumentSerif-Regular.ttf', ['fonts/InstrumentSerif-Regular.ttf', 'font/ttf', true]],
+  ['/images/kampung-house.svg', ['images/kampung-house.svg', 'image/svg+xml', true]],
   ['/examiner.jpg', ['images/tutor-examiner.jpg', 'image/jpeg', true]],
   ['/examiner-speaking.jpg', ['images/tutor-examiner-speaking.jpg', 'image/jpeg', true]],
   ['/practice.mp4', ['stimuli/canteen-recess.mp4', 'video/mp4', true]],

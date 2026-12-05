@@ -34,22 +34,6 @@ type OralStage =
   | 'zh_conv_2'
   | 'feedback';
 
-function BrandMark() {
-  return (
-    <svg
-      className="oral-brand__mark"
-      viewBox="0 0 28 28"
-      fill="currentColor"
-      aria-hidden="true"
-    >
-      <rect x="2" y="2" width="10.5" height="10.5" rx="2.5" />
-      <rect x="15.5" y="2" width="10.5" height="10.5" rx="2.5" />
-      <rect x="2" y="15.5" width="10.5" height="10.5" rx="2.5" />
-      <rect x="15.5" y="15.5" width="10.5" height="10.5" rx="2.5" />
-    </svg>
-  );
-}
-
 function ChevronRightIcon({ className }: { className?: string }) {
   return (
     <svg
@@ -1027,7 +1011,9 @@ export function OralPracticeApp() {
       <header className="oral-header">
         <div className="oral-header__inner">
           <a className="oral-brand" href="/practice/">
-            <BrandMark />
+            <svg className="oral-brand__mark" viewBox="0 0 28 28" aria-hidden="true">
+              <use href="/images/kampung-house.svg#house" />
+            </svg>
             <span className="oral-brand__name">{activeStrings.brandName}</span>
           </a>
           <nav className="oral-nav" aria-label={displayLang === 'zh' ? '主导航' : 'Main navigation'}>

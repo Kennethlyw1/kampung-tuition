@@ -76,15 +76,10 @@ input {
 }
 
 .brand-mark {
-  display: grid;
-  grid-template: repeat(2, .54rem) / repeat(2, .54rem);
-  gap: 2px;
+  width: 1.4rem;
+  height: 1.4rem;
+  color: var(--lime);
   flex: none;
-}
-
-.brand-mark i {
-  border-radius: 2px;
-  background: var(--lime);
 }
 
 .preview-label {
