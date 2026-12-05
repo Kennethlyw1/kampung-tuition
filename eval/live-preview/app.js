@@ -1,7 +1,7 @@
 const LIVE_ENDPOINT = 'wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContentConstrained';
 const openingRequest = {
   en: 'Begin the adult practice now in English. Ask only: Should students put their phones away during recess? Why? Then wait for my spoken answer.',
-  zh: '请用华语开始成人模拟口试。只问：你认为学生在课间休息时应该把手机收起来吗？为什么？然后等我用语音回答。',
+  zh: '请用华语开始成人模拟口试。先简短问候，并请我朗读屏幕上的短文，等我朗读完后再问关于课间使用手机的问题。',
 };
 
 // Keep the judge code only in this page's memory, and remove it from browser history.
@@ -168,7 +168,10 @@ function stopSession(session, message, state = 'idle') {
     session.player.removeAttribute('src');
     session.player.load();
   }
-  session.stream?.getTracks().forEach((track) => track.stop());
+  if (session.stream) {
+    session.stream.getTracks().forEach((track) => track.stop());
+    session.stream = null;
+  }
   if (session.worklet) {
     session.worklet.port.onmessage = null;
     session.worklet.disconnect();
@@ -319,6 +322,33 @@ async function runLive(session) {
   session.context = new Context();
   await session.context.resume();
   if (currentSession !== session) return;
+  if (document.hidden) {
+    stopSession(session, 'Preview stopped when you left this tab.');
+    return;
+  }
+
+  renderState('connecting', 'Allow microphone access to continue the live preview.');
+  const stream = await navigator.mediaDevices.getUserMedia({
+    audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true },
+    video: false,
+  });
+  if (currentSession !== session || document.hidden) {
+    stream.getTracks().forEach((track) => track.stop());
+    stopSession(session, 'Preview stopped when you left this tab.');
+    return;
+  }
+  session.stream = stream;
+  for (const track of stream.getAudioTracks()) {
+    track.addEventListener('ended', () => stopSession(session, 'Microphone disconnected. Start again to resume.', 'error'), { once: true });
+  }
+
+  renderState('connecting', 'Preparing the private live session…');
+  await session.context.audioWorklet.addModule('./pcm-worklet.js');
+  if (currentSession !== session) return;
+  if (document.hidden) {
+    stopSession(session, 'Preview stopped when you left this tab.');
+    return;
+  }
 
   const headers = { 'Content-Type': 'application/json' };
   if (config.inviteRequired) headers.Authorization = `Bearer ${invite}`;
@@ -331,6 +361,10 @@ async function runLive(session) {
     redirect: 'error',
   });
   if (currentSession !== session) return;
+  if (document.hidden) {
+    stopSession(session, 'Preview stopped when you left this tab.');
+    return;
+  }
   if (!response.ok) {
     const message = response.status === 401 || response.status === 403
       ? 'This judge link is not authorized. Open the current private link and try again.'
@@ -340,25 +374,14 @@ async function runLive(session) {
   }
   const { token, setup } = await response.json();
   if (currentSession !== session) return;
+  if (document.hidden) {
+    stopSession(session, 'Preview stopped when you left this tab.');
+    return;
+  }
   if (typeof token !== 'string' || !token || !setup || typeof setup !== 'object') {
     throw new Error('Invalid session response');
   }
 
-  renderState('connecting', 'Allow microphone access to continue the live preview.');
-  const stream = await navigator.mediaDevices.getUserMedia({
-    audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true },
-    video: false,
-  });
-  if (currentSession !== session) {
-    stream.getTracks().forEach((track) => track.stop());
-    return;
-  }
-  session.stream = stream;
-  for (const track of stream.getAudioTracks()) {
-    track.addEventListener('ended', () => stopSession(session, 'Microphone disconnected. Start again to resume.', 'error'), { once: true });
-  }
-  await session.context.audioWorklet.addModule('./pcm-worklet.js');
-  if (currentSession !== session) return;
   session.microphone = session.context.createMediaStreamSource(stream);
   session.worklet = new AudioWorkletNode(session.context, 'preview-microphone', { outputChannelCount: [1] });
   session.microphone.connect(session.worklet);
@@ -392,6 +415,7 @@ async function runLive(session) {
 function startSession() {
   if (startButton.disabled) return;
   const session = {
+    live: config.mode === 'live',
     language: languageSelect.value,
     abort: new AbortController(),
     sources: new Set(),
@@ -435,7 +459,9 @@ window.addEventListener('pagehide', () => {
   if (currentSession) stopSession(currentSession, 'Preview stopped.');
 });
 document.addEventListener('visibilitychange', () => {
-  if (document.hidden && currentSession?.socket) stopSession(currentSession, 'Preview stopped when you left this tab.');
+  if (document.hidden && currentSession?.live) {
+    stopSession(currentSession, 'Preview stopped when you left this tab.');
+  }
 });
 stimulus.addEventListener('error', () => { stimulus.hidden = true; });
 portrait.addEventListener('error', () => {
