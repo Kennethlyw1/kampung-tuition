@@ -1,6 +1,8 @@
-import { useEffect, useState } from 'react';
+import { lazy, Suspense, useEffect, useState } from 'react';
 import MathApp from './App.tsx';
 import { OralPracticeApp } from './OralPracticeApp.tsx';
+
+const OralTrainingApp = lazy(() => import('./OralTrainingApp.tsx'));
 
 function normalizePath(pathname: string): string {
   return pathname.replace(/\/+$/, '') || '/';
@@ -21,6 +23,14 @@ export function RootRouter() {
 
   if (pathname === '/math') {
     return <MathApp />;
+  }
+
+  if (pathname === '/plan') {
+    return (
+      <Suspense fallback={<p role="status">Loading training plan…</p>}>
+        <OralTrainingApp />
+      </Suspense>
+    );
   }
 
   return <OralPracticeApp />;

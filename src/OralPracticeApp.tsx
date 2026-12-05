@@ -189,9 +189,18 @@ export function OralPracticeApp() {
   const [keyboardMode] = useState(() =>
     typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('mode') === 'keyboard',
   );
+  const [initialLanguage] = useState<OralLanguage | null>(() => {
+    if (typeof window === 'undefined') return null;
+    const selectedLanguage = new URLSearchParams(window.location.search).get('lang');
+    return selectedLanguage === 'en' || selectedLanguage === 'zh' ? selectedLanguage : null;
+  });
 
-  const [lang, setLang] = useState<OralLanguage | null>(null);
-  const [stage, setStage] = useState<OralStage>('entry');
+  const [lang, setLang] = useState<OralLanguage | null>(initialLanguage);
+  const [stage, setStage] = useState<OralStage>(() => {
+    if (initialLanguage === 'en') return 'en_prep';
+    if (initialLanguage === 'zh') return 'zh_reading';
+    return 'entry';
+  });
   const [pendingSwitchLang, setPendingSwitchLang] = useState<OralLanguage | null>(null);
 
   // Prep timer (English)
@@ -231,7 +240,7 @@ export function OralPracticeApp() {
   const [speechCtrl] = useState(() => new OralSpeechController());
   const sessionEpochRef = useRef(0);
   const voiceCheckEpochRef = useRef(0);
-  const activeLanguageRef = useRef<OralLanguage | null>(null);
+  const activeLanguageRef = useRef<OralLanguage | null>(initialLanguage);
   const activeTopicRef = useRef<PracticeTopicId>(initialTopic.id);
   const installInterruptedByHideRef = useRef(false);
   const installingPackRef = useRef(false);
@@ -293,6 +302,10 @@ export function OralPracticeApp() {
       setVoiceStatusMsg(res.status === 'ready' ? '' : res.message);
     });
   }, [setPackInstalling]);
+
+  useEffect(() => {
+    if (initialLanguage && !keyboardMode) runVoiceProbe(initialLanguage);
+  }, [initialLanguage, keyboardMode, runVoiceProbe]);
 
   // Cancel all speech/audio (including processing) on unmount, route change, or tab hide;
   // clear stuck install UI and reprobe on return if install was interrupted by a hidden tab.
@@ -1066,6 +1079,10 @@ export function OralPracticeApp() {
             </div>
 
             <div className="oral-entry-footer">
+              <a className="oral-math-row" href="/plan/">
+                <span>Oral training plan <span lang="zh-SG">· 口试训练计划</span></span>
+                <ChevronRightIcon />
+              </a>
               <a className="oral-math-row" href="/math">
                 <span className="oral-math-row__left">
                   <MathGridIcon />
@@ -1370,6 +1387,7 @@ export function OralPracticeApp() {
 
         {stage !== 'entry' && (
           <div className="oral-footer-link">
+            <a href={`/plan/?lang=${displayLang}`}>{lang === 'zh' ? '口试训练计划' : 'Oral training plan'}</a>
             <a href="/math">{activeStrings.mathLinkLabel}</a>
           </div>
         )}
