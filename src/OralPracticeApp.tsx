@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ExaminerSoundCheck } from './components/ExaminerSoundCheck';
 import { ExaminerStage } from './components/ExaminerStage';
+import { StudentHeader, StudentLink } from './components/StudentNavigation';
 import { StimulusClipPlayer } from './components/StimulusClipPlayer';
 import { EN_STRINGS, ZH_STRINGS, type OralLanguage } from './data/oralPractice';
 import {
@@ -1030,28 +1031,7 @@ export function OralPracticeApp() {
 
   return (
     <div className="oral-shell" lang={displayLang === 'zh' ? 'zh-SG' : 'en-SG'}>
-      <header className="oral-header">
-        <div className="oral-header__inner">
-          <a className="oral-brand" href="/practice/">
-            <svg className="oral-brand__mark" viewBox="0 0 28 28" aria-hidden="true">
-              <use href="/images/kampung-house.svg#house" />
-            </svg>
-            <span className="oral-brand__name">{activeStrings.brandName}</span>
-          </a>
-          <nav className="oral-nav" aria-label={displayLang === 'zh' ? '主导航' : 'Main navigation'}>
-            <a className="oral-nav__practice" href="/practice/" aria-current="page">
-              {displayLang === 'zh' ? '口试练习' : 'Practice'}
-            </a>
-            <a href={`/plan/?lang=${displayLang}`} aria-label={displayLang === 'zh' ? '训练计划' : 'Training plan'}>
-              <span className="oral-nav__wide">{displayLang === 'zh' ? '训练计划' : 'Training plan'}</span>
-              <span className="oral-nav__compact">{displayLang === 'zh' ? '计划' : 'Plan'}</span>
-            </a>
-            <a href={`/history/?lang=${displayLang}`} aria-label={displayLang === 'zh' ? '反馈记录' : 'Feedback history'}>
-              {displayLang === 'zh' ? '记录' : 'History'}
-            </a>
-          </nav>
-        </div>
-      </header>
+      <StudentHeader current="practice" lang={displayLang} />
 
       <main className="oral-main">
         {stage !== 'entry' && (
@@ -1191,11 +1171,6 @@ export function OralPracticeApp() {
               <span className="oral-entry__role">{entryMandarin ? 'AI 口试练习导师' : 'AI practice tutor'}</span>
             </div>
 
-            <ol className="oral-entry__flow" aria-label={entryMandarin ? '练习流程' : 'Practice steps'}>
-              <li>{entryMandarin ? '准备短文' : 'Watch the clip'}</li>
-              <li>{entryMandarin ? '和导师对话' : 'Speak with the tutor'}</li>
-              <li>{entryMandarin ? '查看反馈' : 'Review your feedback'}</li>
-            </ol>
           </section>
         )}
 
@@ -1568,12 +1543,12 @@ function FeedbackView({
           </div>
 
           <div className="oral-actions-row">
-            <a className="oral-btn-secondary oral-coaching-plan" href={`/plan/?lang=${lang}&suggestedFocus=${suggestedFocus}`}>
+            <StudentLink className="oral-btn-secondary oral-coaching-plan" href={`/plan/?lang=${lang}&suggestedFocus=${suggestedFocus}`}>
               {lang === 'zh' ? '根据建议制定计划' : 'Use this feedback in my plan'}
-            </a>
-            <a className="oral-btn-secondary" href={`/history/?lang=${lang}`}>
+            </StudentLink>
+            <StudentLink className="oral-btn-secondary" href={`/history/?lang=${lang}`}>
               {lang === 'zh' ? '查看反馈记录' : 'View feedback history'}
-            </a>
+            </StudentLink>
             <button type="button" className="oral-btn-primary" onClick={onRestart}>
               {strings.feedbackRestartBtn} <ArrowRightIcon />
             </button>

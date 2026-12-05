@@ -45,6 +45,7 @@
 }
 
 .training-content {
+  width: 100%;
   max-width: 1080px;
   margin-inline: auto;
   padding: clamp(0.9rem, 3.5vw, 2.25rem) clamp(0.75rem, 3vw, 1.75rem) 3.5rem;
@@ -54,39 +55,12 @@
 .training-topbar {
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  justify-content: flex-end;
   flex-wrap: wrap;
   gap: 0.65rem;
   padding-bottom: 1rem;
   margin-bottom: 1.15rem;
   border-bottom: 1px solid var(--training-line);
-}
-
-.training-brand {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.5rem;
-  min-height: 44px;
-  color: var(--training-evergreen);
-  font-size: 0.96rem;
-  font-weight: 700;
-  letter-spacing: -0.015em;
-  text-decoration: none;
-  border-radius: 0.5rem;
-  padding-inline: 0.15rem;
-}
-
-.training-brand:hover {
-  color: var(--training-jade);
-  text-decoration: underline;
-  text-underline-offset: 0.2em;
-}
-
-.training-brand-mark {
-  width: 22px;
-  height: 22px;
-  color: var(--training-evergreen);
-  flex-shrink: 0;
 }
 
 .training-languages {

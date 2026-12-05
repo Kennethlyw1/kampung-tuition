@@ -2,7 +2,7 @@
 
 **Free AI Tutor for Lower Income Students with Limited Access to Tuition**
 
-[Public school recess practice on Cloud Run](https://kampung-tuition-695576423495.asia-southeast1.run.app/practice/?topic=canteen-recess) · [Cloud Run landing page](https://kampung-tuition-695576423495.asia-southeast1.run.app/) · [Demo video (2:53)](https://kampung-tuition-695576423495.asia-southeast1.run.app/demo/)
+[Public school recess practice on Cloud Run](https://kampung-tuition-695576423495.asia-southeast1.run.app/practice/?topic=canteen-recess) · [Cloud Run landing page](https://kampung-tuition-695576423495.asia-southeast1.run.app/) · [Demo video (2:58)](https://kampung-tuition-695576423495.asia-southeast1.run.app/demo/)
 
 Mobile-first, voice-only bilingual secondary-school **oral practice** (**口试练习**) app for a Singapore community tuition centre.
 Choose English or Mandarin at `/practice/`. Sessions rotate between school recess, food waste, and peer support. Use `?topic=canteen-recess`, `?topic=food-waste`, or `?topic=peer-support` to open a specific practice topic. The Secondary 1 maths lesson is at `/math`.

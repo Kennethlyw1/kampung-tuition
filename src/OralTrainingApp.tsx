@@ -1,4 +1,5 @@
 import { useRef, useState } from 'react';
+import { StudentHeader } from './components/StudentNavigation';
 import { PRACTICE_TOPICS } from './data/practiceTopics';
 import { buildTrainingWeek, defaultTrainingSettings, getTrainingDate } from './lib/oralTraining';
 import './oralTraining.css';
@@ -220,15 +221,10 @@ export default function OralTrainingApp() {
   const emptyMessage = week.phase === 'exam-today' ? copy.examToday : week.phase === 'past' ? copy.past : copy.empty;
 
   return (
-    <main className="training-shell" lang={locale}>
-      <div className="training-content">
+    <div className="training-shell oral-shell" lang={locale}>
+      <StudentHeader current="plan" lang={language} />
+      <main className="training-content">
         <div className="training-topbar">
-          <a className="training-brand" href="/practice/" lang="en">
-            <svg className="training-brand-mark" viewBox="0 0 28 28" aria-hidden="true">
-              <use href="/images/kampung-house.svg#house" />
-            </svg>
-            <span aria-hidden="true">←</span> Kampung Tuition
-          </a>
           <div className="training-languages" role="group" aria-label={copy.switchLabel}>
             <button type="button" aria-pressed={language === 'en'} onClick={() => selectLanguage('en')} lang="en">English</button>
             <button type="button" aria-pressed={language === 'zh'} onClick={() => selectLanguage('zh')} lang="zh-SG">华语</button>
@@ -360,7 +356,7 @@ export default function OralTrainingApp() {
             </div>
           </section>
         </div>
-      </div>
-    </main>
+      </main>
+    </div>
   );
 }

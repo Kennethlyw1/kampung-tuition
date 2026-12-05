@@ -8,9 +8,9 @@ import { createPreviewHandler } from './eval/live-preview/server.mjs';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DIST_DIR = path.join(__dirname, 'dist');
 const PORT = Number(process.env.PORT || 8080);
-const DEMO_FILENAME = 'Kampung-Tuition-Submission-Demo.mp4';
+const DEMO_FILENAME = 'Kampung-Tuition-Final-Oral-Demo.mp4';
 const DEMO_URL = `https://github.com/Kennethlyw1/kampung-tuition/releases/download/justbuildlah-2026/${DEMO_FILENAME}`;
-const DEMO_BYTES = 6_725_040;
+const DEMO_BYTES = 10_732_320;
 
 let handleJudges;
 if (process.env.KAMPUNG_LIVE_HOSTED === '1') {

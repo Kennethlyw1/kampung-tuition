@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { StudentHeader, StudentLink } from './components/StudentNavigation';
 import type { OralLanguage } from './data/oralPractice';
 import { PRACTICE_TOPICS } from './data/practiceTopics';
 import {
@@ -64,16 +65,7 @@ export default function FeedbackHistoryApp() {
 
   return (
     <div className="oral-shell" lang={lang === 'zh' ? 'zh-SG' : 'en-SG'}>
-      <header className="oral-header">
-        <div className="oral-header__inner">
-          <a className="oral-brand" href={practiceUrl} lang="en">
-            <svg className="oral-brand__mark" viewBox="0 0 28 28" aria-hidden="true">
-              <use href="/images/kampung-house.svg#house" />
-            </svg>
-            <span className="oral-brand__name">Kampung Tuition</span>
-          </a>
-        </div>
-      </header>
+      <StudentHeader current="history" lang={lang} />
       <main className="oral-main">
         <section className="feedback-history" aria-labelledby="feedback-history-title">
           <h1 className="oral-question" id="feedback-history-title">{copy.title}</h1>
@@ -109,7 +101,7 @@ export default function FeedbackHistoryApp() {
               </ol>
             )}
           </section>
-          <a className="oral-btn-primary" href={practiceUrl}>{copy.practice}</a>
+          <StudentLink className="oral-btn-primary" href={practiceUrl}>{copy.practice}</StudentLink>
         </section>
       </main>
     </div>
