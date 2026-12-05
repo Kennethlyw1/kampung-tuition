@@ -35,6 +35,6 @@ export function isSpokenRepeatRequest(text: string, lang: OralLanguage): boolean
     .toLowerCase()
     .replace(/[‘’ʼ]/gu, "'")
     .replace(/\s+/gu, ' ')
-    .replace(/^(?:sorry|excuse me|pardon me)(?:[,.—–-]\s*| )/u, '');
+    .replace(/^(?:sorry|excuse me|pardon(?: me)?)(?:[,.—–-]\s*| )/u, '');
   return englishRequests.some((request) => request.test(normalized));
 }
