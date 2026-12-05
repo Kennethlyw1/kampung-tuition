@@ -1,0 +1,22 @@
+Kampung Tuition examiner audio
+
+These synthetic prompts were generated locally with Piper 1.9.0 from the
+app's practice text. No speech service received the text. The clips were
+loudness-normalized and encoded as mono MP3. The models, training recordings,
+and synthesis engine are not distributed with the clips.
+
+English: en_GB-cori-medium (Piper Cori). The model card identifies Cori Samuel,
+a LibriVox volunteer narrator, and the Hi-Fi Multi-Speaker English TTS Dataset
+from NVIDIA Corporation. The dataset is CC BY 4.0.
+Model card: https://huggingface.co/rhasspy/piper-voices/blob/main/en/en_GB/cori/medium/MODEL_CARD
+Dataset: https://www.openslr.org/109/
+License: https://creativecommons.org/licenses/by/4.0/
+
+Mandarin: zh_CN-chaowen-medium (Piper Chaowen). Its model card lists the
+Open Home Foundation Voice datasets under CC0 and identifies the Cori Samuel
+Hi-Fi TTS model above as its fine-tuning base. Mandarin text was phonemized
+locally with g2pW by Yi-Chang Chen and contributors (Apache License 2.0).
+Model card: https://huggingface.co/rhasspy/piper-voices/blob/main/zh/zh_CN/chaowen/medium/MODEL_CARD
+Dataset: https://github.com/OHF-Voice/voice-datasets
+CC0: https://creativecommons.org/publicdomain/zero/1.0/
+Phonemizer: https://github.com/GitYCC/g2pW

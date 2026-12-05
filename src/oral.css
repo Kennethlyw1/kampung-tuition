@@ -567,8 +567,13 @@
   border-left: 1px solid var(--oral-border);
 }
 
-.oral-audio-bar__btn:hover {
+.oral-audio-bar__btn:hover:enabled {
   background: var(--oral-inset);
+}
+
+.oral-audio-bar__btn:disabled {
+  opacity: 0.5;
+  cursor: default;
 }
 
 .oral-audio-bar__btn--accent {
@@ -885,4 +890,227 @@
     transition-duration: 0.01ms !important;
     animation-duration: 0.01ms !important;
   }
+}
+
+/* Topic bar & New topic control */
+.oral-top-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  margin-bottom: 1.25rem;
+}
+
+.oral-top-controls .oral-segment-wrap {
+  margin-bottom: 0;
+  flex: 1 1 240px;
+}
+
+.oral-topic-pill-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.oral-topic-badge {
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--oral-jade);
+  background: var(--oral-jade-soft);
+  padding: 0.3rem 0.7rem;
+  border-radius: 999px;
+}
+
+.oral-topic-switch-btn {
+  appearance: none;
+  border: 1px solid var(--oral-border-strong);
+  background: var(--oral-surface);
+  color: var(--oral-ink);
+  font-size: 0.82rem;
+  font-weight: 600;
+  min-height: 36px;
+  padding: 0.3rem 0.75rem;
+  border-radius: 999px;
+  cursor: pointer;
+  transition: background-color 0.14s ease, border-color 0.14s ease;
+}
+
+.oral-topic-switch-btn:hover {
+  background: var(--oral-inset);
+  border-color: var(--oral-jade);
+}
+
+/* Live AI practice tutor examiner stage */
+.oral-examiner-card {
+  background: var(--oral-surface);
+  border: 1px solid var(--oral-border);
+  border-radius: var(--oral-radius-xl);
+  overflow: hidden;
+  box-shadow: var(--oral-shadow-sm);
+  transition: border-color 0.2s ease, box-shadow 0.2s ease;
+}
+
+.oral-examiner-card--speaking {
+  border-color: var(--oral-jade);
+  box-shadow: 0 0 0 2px rgba(19, 93, 67, 0.14);
+}
+
+.oral-examiner-card--listening {
+  border-color: var(--oral-jade);
+  box-shadow: 0 0 0 2px rgba(19, 93, 67, 0.1);
+}
+
+.oral-examiner-media {
+  position: relative;
+  background: #e9eeeb;
+  aspect-ratio: 16 / 9;
+  overflow: hidden;
+}
+
+.oral-examiner-img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center 22%;
+}
+
+.oral-examiner-mouth {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center 22%;
+  mask-image: radial-gradient(ellipse 9% 11% at 51.2% 51%, #000 53%, transparent 95%);
+  opacity: 0;
+  pointer-events: none;
+}
+
+@keyframes oral-examiner-speak {
+  0%, 43%, 79%, 100% { opacity: 0; }
+  10%, 33%, 63%, 93% { opacity: 1; }
+  22%, 53% { opacity: 0.3; }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .oral-examiner-card--speaking .oral-examiner-mouth {
+    animation: oral-examiner-speak 1.15s linear infinite;
+  }
+}
+
+.oral-examiner-overlay {
+  position: absolute;
+  inset-inline: 0.75rem;
+  bottom: 0.7rem;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  pointer-events: none;
+}
+
+.oral-examiner-role,
+.oral-examiner-badge {
+  font-size: 0.76rem;
+  font-weight: 650;
+  padding: 0.28rem 0.65rem;
+  border-radius: 999px;
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+}
+
+.oral-examiner-role {
+  background: rgba(17, 24, 21, 0.72);
+  color: #ffffff;
+}
+
+.oral-examiner-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.38rem;
+  background: rgba(255, 255, 255, 0.9);
+  color: var(--oral-ink);
+  border: 1px solid rgba(17, 24, 21, 0.08);
+}
+
+.oral-examiner-badge--speaking,
+.oral-examiner-badge--listening {
+  background: rgba(19, 93, 67, 0.92);
+  color: #ffffff;
+  border-color: transparent;
+}
+
+.oral-examiner-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  background: currentColor;
+}
+
+.oral-examiner-body {
+  padding: 0.9rem 1rem 1rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+}
+
+/* Practice clip player */
+.oral-clip-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 0.6rem 0.9rem;
+  background: var(--oral-inset);
+  border-bottom: 1px solid var(--oral-border);
+}
+
+.oral-clip-role {
+  font-size: 0.76rem;
+  font-weight: 650;
+  color: var(--oral-jade);
+}
+
+.oral-clip-title {
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: var(--oral-ink-muted);
+}
+
+.oral-stimulus-video {
+  display: block;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  background: #111815;
+  object-fit: cover;
+}
+
+.oral-clip-controls {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.55rem 0.9rem;
+  background: var(--oral-surface);
+  border-top: 1px solid var(--oral-border);
+}
+
+.oral-clip-btn {
+  appearance: none;
+  border: 1px solid var(--oral-border-strong);
+  background: var(--oral-surface);
+  color: var(--oral-ink);
+  font-size: 0.82rem;
+  font-weight: 600;
+  min-height: 36px;
+  padding: 0.3rem 0.75rem;
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.oral-clip-btn:hover {
+  background: var(--oral-inset);
+  border-color: var(--oral-jade);
 }

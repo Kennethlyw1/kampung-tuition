@@ -1,4 +1,35 @@
 import type { OralLanguage } from '../data/oralPractice';
+import { PRACTICE_TOPICS } from '../data/practiceTopics';
+import bundledFollowUps from '../data/bundledFollowUpAudio.json';
+
+export const ENGLISH_EXAMINER_INTRO =
+  "Hello. Take your time. When you're ready, tell me what you think and why.";
+export const MANDARIN_READING_INTRO = '你好。请先朗读下面的短文。准备好后，我们来谈谈你的看法。';
+
+function normalizeCue(text: string): string {
+  return text.normalize('NFKC').toLowerCase().replace(/[\s\p{P}]/gu, '');
+}
+
+const followUpFiles = new Map(
+  bundledFollowUps.map(({ lang, text, file }) => [`${lang}:${normalizeCue(text)}`, file]),
+);
+
+function findBundledSpeech(text: string, lang: OralLanguage): string | null {
+  const cue = normalizeCue(text);
+  if (lang === 'zh' && cue === normalizeCue(MANDARIN_READING_INTRO)) {
+    return '/oral-audio/reading-zh.mp3';
+  }
+  for (const topic of Object.values(PRACTICE_TOPICS)) {
+    const prompt = lang === 'en'
+      ? `${ENGLISH_EXAMINER_INTRO} ${topic.question.en}`
+      : topic.question.zh;
+    if (cue === normalizeCue(prompt)) {
+      return `/oral-audio/${topic.id}-${lang}.mp3`;
+    }
+  }
+  const followUpFile = followUpFiles.get(`${lang}:${cue}`);
+  return followUpFile ? `/oral-audio/${followUpFile}` : null;
+}
 
 export type OralVoiceCapability =
   | 'checking'
@@ -259,6 +290,7 @@ export async function installLocalPack(locale: string): Promise<boolean> {
 export class OralSpeechController {
   private token = 0;
   private activeRecognition: SpeechRecognitionLike | null = null;
+  private cancelBundledSpeech: (() => void) | null = null;
 
   getCurrentToken(): number {
     return this.token;
@@ -270,6 +302,7 @@ export class OralSpeechController {
    */
   cancelAll(): void {
     this.token += 1;
+    this.cancelBundledSpeech?.();
     if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
       try {
         window.speechSynthesis.cancel();
@@ -305,6 +338,47 @@ export class OralSpeechController {
     }
   }
 
+  private playBundledSpeech(
+    url: string,
+    callbacks?: { onStart?: () => void; onEnd?: () => void },
+  ): Promise<LocalTtsResult | null> {
+    const player = new Audio(url);
+    return new Promise((resolve) => {
+      const token = this.token;
+      let settled = false;
+      const start = () => {
+        if (this.token === token) callbacks?.onStart?.();
+      };
+      const finish = (result: LocalTtsResult | null) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timeout);
+        this.cancelBundledSpeech = null;
+        player.removeEventListener('playing', start);
+        player.removeEventListener('ended', ended);
+        player.removeEventListener('error', failed);
+        player.pause();
+        resolve(result);
+      };
+      const ended = () => {
+        if (this.token !== token) return;
+        callbacks?.onEnd?.();
+        finish({ played: true });
+      };
+      const failed = () => finish(null);
+      const timeout = setTimeout(failed, 30000);
+      this.cancelBundledSpeech = () => finish({ played: false, reason: 'cancelled' });
+      player.addEventListener('playing', start, { once: true });
+      player.addEventListener('ended', ended, { once: true });
+      player.addEventListener('error', failed, { once: true });
+      try {
+        player.play().catch(failed);
+      } catch {
+        failed();
+      }
+    });
+  }
+
   async speakLocal(
     text: string,
     lang: OralLanguage,
@@ -322,6 +396,13 @@ export class OralSpeechController {
     }
 
     const myToken = this.token;
+    const bundledSpeech = typeof Audio !== 'undefined' ? findBundledSpeech(text, lang) : null;
+    if (bundledSpeech) {
+      const result = await this.playBundledSpeech(bundledSpeech, callbacks);
+      if (result) return result;
+      if (myToken !== this.token) return { played: false, reason: 'cancelled' };
+    }
+
     if (typeof window === 'undefined' || !('speechSynthesis' in window)) {
       const msg =
         lang === 'zh'

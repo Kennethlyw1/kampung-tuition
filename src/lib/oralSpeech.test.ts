@@ -1,10 +1,111 @@
 import { describe, expect, it, vi } from 'vitest';
+import { classifyTopicResponse, PRACTICE_TOPICS } from '../data/practiceTopics';
 import {
+  ENGLISH_EXAMINER_INTRO,
+  MANDARIN_READING_INTRO,
   OralSpeechController,
   installLocalPack,
   probeLocalRecognition,
   selectLocalTtsVoice,
 } from './oralSpeech';
+
+describe('bundled examiner questions', () => {
+  it.each([
+    [PRACTICE_TOPICS['peer-support'].question.zh, 'zh', 'peer-support-zh.mp3'],
+    [
+      `${ENGLISH_EXAMINER_INTRO} ${PRACTICE_TOPICS['food-waste'].question.en}`,
+      'en',
+      'food-waste-en.mp3',
+    ],
+    [MANDARIN_READING_INTRO, 'zh', 'reading-zh.mp3'],
+  ] as const)('plays "%s" without an installed synthesis voice', async (cue, lang, file) => {
+    let requestedUrl: string | undefined;
+    let endPlayback: (() => void) | undefined;
+    class FakePromptAudio extends EventTarget {
+      constructor(url: string) {
+        super();
+        requestedUrl = url;
+        endPlayback = () => this.dispatchEvent(new Event('ended'));
+      }
+
+      play() {
+        this.dispatchEvent(new Event('playing'));
+        return Promise.resolve();
+      }
+
+      pause() {}
+    }
+
+    vi.stubGlobal('Audio', FakePromptAudio);
+    try {
+      const controller = new OralSpeechController();
+      const start = vi.fn();
+      const end = vi.fn();
+      const playback = controller.speakLocal(cue, lang, false, {
+        onStart: start,
+        onEnd: end,
+      });
+      expect(requestedUrl).toBe(`/oral-audio/${file}`);
+      expect(start).toHaveBeenCalledOnce();
+      endPlayback?.();
+      await expect(playback).resolves.toEqual({ played: true });
+      expect(end).toHaveBeenCalledOnce();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('stops the clip when the learner leaves the turn', async () => {
+    const pause = vi.fn();
+    class FakePromptAudio extends EventTarget {
+      play() {
+        return Promise.resolve();
+      }
+      pause = pause;
+    }
+
+    vi.stubGlobal('Audio', FakePromptAudio);
+    try {
+      const controller = new OralSpeechController();
+      const question = `${ENGLISH_EXAMINER_INTRO} ${PRACTICE_TOPICS['food-waste'].question.en}`;
+      const playback = controller.speakLocal(question, 'en', false);
+      controller.cancelAll();
+      await expect(playback).resolves.toEqual({ played: false, reason: 'cancelled' });
+      expect(pause).toHaveBeenCalledOnce();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('selects different bundled prompts for different learner answers', async () => {
+    const requested: string[] = [];
+    class FakePromptAudio extends EventTarget {
+      constructor(url: string) {
+        super();
+        requested.push(url);
+      }
+      play() {
+        this.dispatchEvent(new Event('ended'));
+        return Promise.resolve();
+      }
+      pause() {}
+    }
+
+    vi.stubGlobal('Audio', FakePromptAudio);
+    try {
+      const controller = new OralSpeechController();
+      for (const reply of ['We would talk to friends.', 'I might need to call my parents.']) {
+        const route = classifyTopicResponse('canteen-recess', reply, 'en');
+        const cue = `${route.acknowledgement} ${route.followUpQuestion}`;
+        await expect(controller.speakLocal(cue, 'en', false)).resolves.toEqual({ played: true });
+      }
+      expect(new Set(requested).size).toBe(2);
+      expect(requested.every((url) => url.startsWith('/oral-audio/'))).toBe(true);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+});
 
 function makeVoice(
   name: string,

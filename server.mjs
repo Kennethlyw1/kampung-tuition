@@ -1,6 +1,7 @@
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
+import { pipeline } from 'node:stream';
 import { fileURLToPath } from 'node:url';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -18,26 +19,78 @@ const MIME_TYPES = {
   '.webp': 'image/webp',
   '.svg': 'image/svg+xml',
   '.wav': 'audio/wav',
+  '.mp3': 'audio/mpeg',
+  '.mp4': 'video/mp4',
   '.ico': 'image/x-icon',
 };
+
+function parseByteRange(header, size) {
+  const match = /^bytes=(\d*)-(\d*)$/i.exec(header.trim());
+  if (!match || size === 0) return null;
+
+  const [, firstByte, lastByte] = match;
+  if (!firstByte) {
+    const suffixLength = Number(lastByte);
+    if (suffixLength === 0) return null;
+    return { start: Math.max(0, size - suffixLength), end: size - 1 };
+  }
+
+  const start = Number(firstByte);
+  const end = lastByte ? Math.min(Number(lastByte), size - 1) : size - 1;
+  return start <= end ? { start, end } : null;
+}
 
 const server = http.createServer((req, res) => {
   const urlPath = (req.url || '/').split('?')[0];
   const safePath = path.normalize(urlPath).replace(/^(\.\.[/\\])+/, '');
   let filePath = path.join(DIST_DIR, safePath === '/' ? 'index.html' : safePath);
+  let file = fs.statSync(filePath, { throwIfNoEntry: false });
 
-  if (!fs.existsSync(filePath) || fs.statSync(filePath).isDirectory()) {
+  const requestedType = MIME_TYPES[path.extname(filePath).toLowerCase()] || '';
+  const requestedMedia = /^(image|audio|video)\//.test(requestedType);
+  if (!file?.isFile() && !requestedMedia) {
     filePath = path.join(DIST_DIR, 'index.html');
+    file = fs.statSync(filePath, { throwIfNoEntry: false });
+  }
+  if (!file?.isFile()) {
+    res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
+    res.end(req.method === 'HEAD' ? undefined : 'Not found');
+    return;
   }
 
   const ext = path.extname(filePath).toLowerCase();
-  res.writeHead(200, {
+  const headers = {
     'Content-Type': MIME_TYPES[ext] || 'application/octet-stream',
+    'Content-Length': file.size,
     'X-Content-Type-Options': 'nosniff',
-  });
-  fs.createReadStream(filePath).pipe(res);
+  };
+  let range;
+  if (ext === '.mp4' || ext === '.mp3') {
+    headers['Accept-Ranges'] = 'bytes';
+    if (req.method === 'GET' && req.headers.range !== undefined) {
+      range = parseByteRange(req.headers.range, file.size);
+      if (!range) {
+        res.writeHead(416, {
+          'Accept-Ranges': 'bytes',
+          'Content-Range': `bytes */${file.size}`,
+          'Content-Length': 0,
+        });
+        res.end();
+        return;
+      }
+      headers['Content-Range'] = `bytes ${range.start}-${range.end}/${file.size}`;
+      headers['Content-Length'] = range.end - range.start + 1;
+    }
+  }
+
+  res.writeHead(range ? 206 : 200, headers);
+  if (req.method === 'HEAD') {
+    res.end();
+    return;
+  }
+  pipeline(fs.createReadStream(filePath, range), res, () => {});
 });
 
 server.listen(PORT, '0.0.0.0', () => {
-  console.log(`Kampung Tuition serving dist/ on http://0.0.0.0:${PORT}`);
+  console.log(`Kampung Tuition serving dist/ on http://0.0.0.0:${server.address().port}`);
 });

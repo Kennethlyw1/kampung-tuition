@@ -1,21 +1,23 @@
 # Kampung Tuition
 
+[Open the school recess demo on Cloud Run](https://kampung-tuition-695576423495.asia-southeast1.run.app/?topic=canteen-recess)
+
 Mobile-first, voice-first bilingual secondary-school **oral practice** (**口试练习**) app for a Singapore community tuition centre.
-The primary route (`/`) opens the English & Mandarin oral practice on phone use during school recess, while the existing Secondary 1 maths lesson remains intact at `/math`.
+Choose English or Mandarin at `/`. Sessions rotate between school recess, food waste, and peer support. Use `?topic=canteen-recess`, `?topic=food-waste`, or `?topic=peer-support` to open a specific practice topic. The Secondary 1 maths lesson is at `/math`.
 
 ## Try the demo
 
-1. Choose **English** and start the planned response. Enter “We would talk more with friends” to get a follow-up about activities at recess.
+1. In the school recess demo, choose **English**, play the 15-second scene, then start the planned response to meet the virtual examiner. Enter “We would talk more with friends” to get a follow-up about activities at recess.
 2. Edit the first answer to “I sometimes need to contact my parents.” The tutor now asks what rule would allow students to contact home.
 3. Choose **华语**, complete the passage step, and enter “我们可以多和同学聊天。” to see a Mandarin follow-up and coaching.
 
-On supported browsers the app can use a downloaded on-device speech pack and an installed local playback voice. Typing and captions cover the complete practice flow. Oral answers stay in the browser session, and coaching focuses on developing the learner's ideas. The app assigns no exam or pronunciation score.
+The animated examiner plays bundled English and Mandarin speech. On supported browsers, the learner can use a downloaded on-device recognition pack to respond by voice. Typing and captions cover the complete practice flow. Answers stay in the browser session, and coaching focuses on developing the learner's ideas. The app assigns no exam or pronunciation score.
 
-Gemini 4 in Google Antigravity helped implement, review and test the practice app. The student session uses topic-specific browser logic and local browser speech. The practice photo was generated with OpenAI ImageGen for this demo.
+Gemini 4 Neon in Google Antigravity helped implement, review, and test the practice app. The student session uses topic-specific logic in the browser. The fictional examiner portrait and the stills assembled into the silent scenario clips were generated with OpenAI ImageGen. Bundled prompts were synthesized locally with Piper. [Voice attribution](public/oral-audio/ATTRIBUTION.txt)
 
 ## Syllabus Alignment (Practice Adaptations)
 
-This build adapts the two Singapore secondary G3 oral formats into short, patient practice turns using an original still **practice image** ([public/images/canteen-recess.jpg](public/images/canteen-recess.jpg)) in place of the official exam's short video:
+The English and Mandarin tracks adapt the Singapore secondary G3 oral formats using original 15-second silent clips.
 
 - **2026 O-Level English Language 1184** (Planned Response & Spoken Interaction): https://isomer-user-content.by.gov.sg/334/c542bbf3-e54f-4d08-aeba-e58380a2808b/1184_y26_sy.pdf#page=6
 - **2026 O-Level Chinese Language 1160** (朗读短文 & 会话): https://www.seab.gov.sg/files/O%20Lvl%20Syllabus%20Private%20Cddts/2026/1160_y26_sy_2.pdf#page=5
@@ -25,9 +27,9 @@ This build adapts the two Singapore secondary G3 oral formats into short, patien
 
 - **Primary Oral Practice (`/`)**:
   - [src/OralPracticeApp.tsx](src/OralPracticeApp.tsx): Explicit language entry gate (`English` / `华语`), English Preparation -> Planned Response -> Spoken Interaction, Mandarin 朗读短文 -> 会话, editable transcripts, first-answer correction, and non-scored coaching suggestions.
-  - [src/lib/oralRules.ts](src/lib/oralRules.ts): Auditable, deterministic topic-specific local rules with representative paraphrases, negation handling, mixed/unclear clarification, and coaching feedback.
-  - [src/lib/oralSpeech.ts](src/lib/oralSpeech.ts): Local-only `speechSynthesis` (`localService: true`) and `SpeechRecognition` (`processLocally: true`) probing `en-SG`/`zh-SG` first with confirmed local fallbacks, plus Stop vs Cancel token guards.
-  - [public/images/canteen-recess.jpg](public/images/canteen-recess.jpg): Optimized 1200×675 practice image of a Singapore school canteen at recess.
+  - [src/data/practiceTopics.ts](src/data/practiceTopics.ts) defines the video topics and routes learner answers to deterministic local follow-ups. [src/lib/oralRules.ts](src/lib/oralRules.ts) handles the school recess dialogue and its coaching feedback.
+  - [src/lib/oralSpeech.ts](src/lib/oralSpeech.ts) plays bundled prompts, can use a verified installed `speechSynthesis` voice, and requires `SpeechRecognition` with `processLocally: true` for learner audio. It checks `en-SG` and `zh-SG` first.
+  - [public/stimuli](public/stimuli) contains the three scenario videos and posters. [public/oral-audio](public/oral-audio) contains bundled examiner prompts.
 - **Preserved Maths Lesson (`/math`)**:
   - [src/RootRouter.tsx](src/RootRouter.tsx) routes `/math` to the original [src/App.tsx](src/App.tsx) maths lesson, keeping its logic and assets intact.
 
@@ -51,3 +53,9 @@ node server.mjs
 ```
 
 The [Dockerfile](Dockerfile) builds the static client and serves it with the Node HTTP server on the Cloud Run port. The student build needs no secret or Gemini key. Source is provided under the [MIT licence](LICENSE).
+
+## Final Google API checks
+
+On Node 22.18 or newer, `npm run eval:oral` compares three fictional answers with the app's local routing. It runs locally by default and makes no API calls.
+
+For the final check only, set `KAMPUNG_ORAL_PROVIDER=google`, `GEMINI_API_KEY`, and the exact available Gemini model ID in `GEMINI_MODEL` in the developer shell. Run `npm run eval:oral -- --fixture canteen-social-en` for one request or pass `--suite` for up to three. The evaluator uses only built-in fictional fixtures and stops on the first unavailable response. Delete the variables or unset the provider when finished. The public app and Docker image do not expose the evaluator or test credentials.
