@@ -245,6 +245,11 @@ export function OralPracticeApp() {
   // Voice & Audio state
   const [muted, setMuted] = useState(false);
   const [voiceExamStarted, setVoiceExamStarted] = useState(false);
+  const [isMobileViewport, setIsMobileViewport] = useState(() =>
+    typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+      ? window.matchMedia('(max-width: 839px)').matches
+      : false,
+  );
   const [requestingMicPermission, setRequestingMicPermission] = useState(false);
   const [micPermissionError, setMicPermissionError] = useState('');
   const [voiceCap, setVoiceCap] = useState<OralVoiceCapability>('checking');
@@ -266,6 +271,7 @@ export function OralPracticeApp() {
   const installingPackRef = useRef(false);
   const requestingMicPermissionRef = useRef(false);
   const mutedRef = useRef(false);
+  const readingPassageRef = useRef<HTMLDivElement>(null);
   const playTutorPromptRef = useRef<
     ((spokenText: string, targetLang: OralLanguage, onVoiceAnswer?: (text: string) => void) => Promise<void>) | null
   >(null);
@@ -282,6 +288,13 @@ export function OralPracticeApp() {
     ? generateTopicFeedback(topicId, classification.route, firstAnswer, followUpAnswer, lang)
     : null;
   const recognitionBusy = turnState === 'listening' || turnState === 'processing';
+  const readingPassageTurnActive =
+    stage === 'zh_reading' &&
+    lang === 'zh' &&
+    voiceExamStarted &&
+    !keyboardMode &&
+    isMobileViewport &&
+    recognitionBusy;
 
   const stopTutorPlayback = useCallback(() => {
     speechCtrl.cancelAll();
@@ -327,6 +340,20 @@ export function OralPracticeApp() {
   useEffect(() => {
     if (initialLanguage && !keyboardMode) runVoiceProbe(initialLanguage);
   }, [initialLanguage, keyboardMode, runVoiceProbe]);
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return;
+    const mq = window.matchMedia('(max-width: 839px)');
+    const onChange = (event: MediaQueryListEvent) => setIsMobileViewport(event.matches);
+    mq.addEventListener('change', onChange);
+    return () => mq.removeEventListener('change', onChange);
+  }, []);
+
+  useEffect(() => {
+    if (readingPassageTurnActive) {
+      readingPassageRef.current?.scrollIntoView({ block: 'start', behavior: 'instant' });
+    }
+  }, [readingPassageTurnActive]);
 
   // Cancel all speech/audio (including processing) on unmount, route change, or tab hide;
   // clear stuck install UI and reprobe on return if install was interrupted by a hidden tab.
@@ -782,6 +809,18 @@ export function OralPracticeApp() {
     </details>
   );
 
+  const renderActiveTurnPanel = () => (
+    <div className="oral-active-turn">
+      <p className="oral-status-pill oral-status-pill--active" role="status">
+        <MicIcon size={19} />
+        {turnState === 'listening' ? activeStrings.listeningStatus : activeStrings.processingStatus}
+      </p>
+      <button type="button" className="oral-btn-stop" onClick={cancelActiveTurn}>
+        {activeStrings.cancelRecording}
+      </button>
+    </div>
+  );
+
   const renderExaminer = (
     spokenText: string,
     onVoiceAnswer?: (text: string) => void,
@@ -799,17 +838,7 @@ export function OralPracticeApp() {
         turnState={turnState}
         confirmed={confirmed}
         captionText={spokenText}
-        learnerTurn={recognitionBusy ? (
-          <div className="oral-active-turn">
-            <p className="oral-status-pill oral-status-pill--active" role="status">
-              <MicIcon size={19} />
-              {turnState === 'listening' ? activeStrings.listeningStatus : activeStrings.processingStatus}
-            </p>
-            <button type="button" className="oral-btn-stop" onClick={cancelActiveTurn}>
-              {activeStrings.cancelRecording}
-            </button>
-          </div>
-        ) : undefined}
+        learnerTurn={recognitionBusy && !readingPassageTurnActive ? renderActiveTurnPanel() : undefined}
         ttsStatusMsg={ttsStatusMsg}
         muted={muted}
         playbackActive={tutorPlaybackActive}
@@ -1287,7 +1316,8 @@ export function OralPracticeApp() {
             </div>
 
             <div className={`oral-workspace--desktop-split${voiceExamStarted ? ' oral-room-grid oral-reading-grid' : ''}`}>
-              <div className="oral-panel oral-reading-passage">
+              <div ref={readingPassageRef} className="oral-panel oral-reading-passage">
+                {readingPassageTurnActive && renderActiveTurnPanel()}
                 <div className="oral-passage-card">
                   <div className="oral-passage-lines">
                     {activeTopic.readingLines.map((line, i) => (
